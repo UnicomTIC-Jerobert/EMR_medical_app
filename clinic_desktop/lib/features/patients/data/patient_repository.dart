@@ -1,61 +1,64 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import '../../../core/database/database_service.dart';
 import '../models/patient.dart';
 
 final patientRepositoryProvider = Provider<PatientRepository>((ref) {
-  return PatientRepository();
+  final dbService = ref.watch(databaseServiceProvider);
+  return PatientRepository(dbService);
 });
 
 class PatientRepository {
-  final List<Patient> _mockDb = [
-    Patient(
-      id: 'P-1001',
-      fullName: 'Robert Chen',
-      mobile: '9876543210',
-      dob: '1985-06-14',
-      gender: 'Male',
-      bloodGroup: 'O+',
-      allergies: 'Penicillin',
-      address: '42 Elm Street, Springfield',
-      createdAt: DateTime.now().subtract(const Duration(days: 120)),
-    ),
-    Patient(
-      id: 'P-1002',
-      fullName: 'Sarah Jenkins',
-      mobile: '9845123456',
-      dob: '1992-11-23',
-      gender: 'Female',
-      bloodGroup: 'A+',
-      allergies: null,
-      address: '109 Baker Avenue, Springfield',
-      createdAt: DateTime.now().subtract(const Duration(days: 45)),
-    ),
-    Patient(
-      id: 'P-1003',
-      fullName: 'David Miller',
-      mobile: '9789012345',
-      dob: '1978-02-04',
-      gender: 'Male',
-      bloodGroup: 'B-',
-      allergies: 'Sulfa drugs',
-      address: '12 Riverbank Road',
-      createdAt: DateTime.now().subtract(const Duration(days: 10)),
-    ),
-  ];
+  final DatabaseService _dbService;
 
-  /// Multi-attribute search simulating SQLite index lookup
+  PatientRepository(this._dbService);
+
+  Patient _fromRow(Map<String, dynamic> row) {
+    return Patient(
+      id: row['id'] as String,
+      fullName: row['full_name'] as String,
+      mobile: row['mobile'] as String,
+      dob: row['dob'] as String,
+      gender: row['gender'] as String,
+      bloodGroup: row['blood_group'] as String,
+      allergies: row['allergies'] as String?,
+      address: row['address'] as String?,
+      createdAt: DateTime.parse(row['created_at'] as String),
+    );
+  }
+
+  /// Fetch all patients ordered by most recently registered
+  Future<List<Patient>> getAllPatients() async {
+    final db = await _dbService.database;
+    final List<Map<String, dynamic>> results = await db.query(
+      'patients',
+      orderBy: 'created_at DESC',
+    );
+    return results.map(_fromRow).toList();
+  }
+
+  /// Multi-attribute index query (Name, Mobile, DOB)
   Future<List<Patient>> searchPatients(String query) async {
-    await Future.delayed(const Duration(milliseconds: 100));
     final cleanQ = query.trim().toLowerCase();
     if (cleanQ.length < 2) return [];
 
-    return _mockDb.where((p) {
-      final nameMatch = p.fullName.toLowerCase().contains(cleanQ);
-      final mobileMatch = p.mobile.contains(cleanQ);
-      final dobMatch = p.dob.contains(cleanQ);
-      return nameMatch || mobileMatch || dobMatch;
-    }).toList();
+    final db = await _dbService.database;
+    final List<Map<String, dynamic>> results = await db.rawQuery(
+      '''
+      SELECT * FROM patients
+      WHERE lower(full_name) LIKE ? 
+         OR mobile LIKE ? 
+         OR dob LIKE ?
+      ORDER BY created_at DESC
+      LIMIT 10;
+      ''',
+      ['%$cleanQ%', '%$cleanQ%', '%$cleanQ%'],
+    );
+
+    return results.map(_fromRow).toList();
   }
 
+  /// Insert a new patient into SQLite
   Future<Patient> createPatient({
     required String fullName,
     required String mobile,
@@ -65,9 +68,30 @@ class PatientRepository {
     String? allergies,
     String? address,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 150));
-    final newPatient = Patient(
-      id: 'P-${1000 + _mockDb.length + 1}',
+    final db = await _dbService.database;
+
+    // Generate unique ID based on count
+    final countResult =
+        await db.rawQuery('SELECT COUNT(*) as count FROM patients');
+    final count =
+        countResult.isNotEmpty ? (countResult.first['count'] as int? ?? 0) : 0;
+    final patientId = 'P-${1000 + count + 1}';
+    final now = DateTime.now().toIso8601String();
+
+    await db.insert('patients', {
+      'id': patientId,
+      'full_name': fullName,
+      'mobile': mobile,
+      'dob': dob,
+      'gender': gender,
+      'blood_group': bloodGroup,
+      'allergies': allergies?.trim().isEmpty == true ? null : allergies,
+      'address': address?.trim().isEmpty == true ? null : address,
+      'created_at': now,
+    });
+
+    return Patient(
+      id: patientId,
       fullName: fullName,
       mobile: mobile,
       dob: dob,
@@ -75,10 +99,7 @@ class PatientRepository {
       bloodGroup: bloodGroup,
       allergies: allergies?.trim().isEmpty == true ? null : allergies,
       address: address?.trim().isEmpty == true ? null : address,
-      createdAt: DateTime.now(),
+      createdAt: DateTime.parse(now),
     );
-
-    _mockDb.insert(0, newPatient);
-    return newPatient;
   }
 }

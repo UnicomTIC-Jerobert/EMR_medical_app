@@ -7,6 +7,7 @@ import '../../inventory/data/medicine_repository.dart';
 import '../../inventory/models/medicine.dart';
 import '../models/visit_models.dart';
 import 'prescription_pdf_dialog.dart';
+import '../data/visit_repository.dart';
 
 /// Helper state class to hold controllers for dynamic prescription rows
 class PrescriptionRowState {
@@ -150,7 +151,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
   }
 
   Future<void> _handleFinalize() async {
-    // 1. Validation: Ensure all rows have a medicine name
+    // 1. Validation: Ensure all rows have a medicine specified
     for (var r in _rows) {
       if (r.medicineController.text.trim().isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -167,16 +168,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
     setState(() => _isSaving = true);
 
     try {
-      // 2. Deduct inventory stock
-      final medRepo = ref.read(medicineRepositoryProvider);
-      for (var r in _rows) {
-        if (r.selectedMedicine != null) {
-          final days = int.tryParse(r.durationController.text) ?? 5;
-          medRepo.deductStock(r.selectedMedicine!.id, days * 2);
-        }
-      }
-
-      // 3. Compile dynamic NoSQL custom observations into a map
+      // 2. Compile dynamic NoSQL custom observations into a map
       final Map<String, String> customNotesMap = {};
       for (var param in _customParams) {
         if (param.keyController.text.trim().isNotEmpty) {
@@ -185,7 +177,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
         }
       }
 
-      // 4. Construct ClinicalData (Fixed vitals + Dynamic NoSQL map)
+      // 3. Construct ClinicalData (Fixed vitals + Dynamic NoSQL JSON map)
       final clinicalData = ClinicalData(
         bp: _bpController.text.trim(),
         pulse: _pulseController.text.trim(),
@@ -195,7 +187,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
         customNotes: customNotesMap,
       );
 
-      // 5. Construct Prescription Items list
+      // 4. Construct Prescription Items list
       final presItems = _rows.map((r) {
         return PrescriptionItem(
           id: r.id,
@@ -211,7 +203,21 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
       final visitRef =
           "VISIT-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}";
 
-      // 6. Launch Native PDF & Print Dialog
+      // 5. Persistent SQLite Save:
+      // Writes to 'visits' table (saving clinicalData as JSON)
+      // and transactionally updates 'medicines' stock in SQLite
+      await ref.read(visitRepositoryProvider).saveVisit(
+            visitId: visitRef,
+            patientId: widget.patient.id,
+            chiefComplaints: _complaintsController.text.trim(),
+            clinicalData: clinicalData,
+            prescriptions: presItems,
+          );
+
+      // 6. Refresh the in-memory medicine stock from SQLite
+      await ref.read(medicineRepositoryProvider).loadFromDatabase();
+
+      // 7. Show Native PDF Preview & Direct Print Dialog
       if (mounted) {
         await showDialog(
           context: context,
@@ -225,8 +231,17 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
           ),
         );
 
-        // 7. Clear consultation state after print dialog is closed
+        // 8. Clear consultation session after dialog closes
         widget.onFinalized();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to save consultation: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
       }
     } finally {
       if (mounted) {
