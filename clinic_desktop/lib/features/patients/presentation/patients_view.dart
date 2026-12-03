@@ -1,3 +1,4 @@
+// lib/features/patients/presentation/patients_view.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -6,6 +7,7 @@ import '../data/patient_repository.dart';
 import '../models/patient.dart';
 import 'patient_providers.dart';
 import 'patient_registration_dialog.dart';
+import '../../consultation/presentation/patient_history_dialog.dart';
 
 class PatientsView extends ConsumerStatefulWidget {
   final VoidCallback onStartConsultation;
@@ -50,7 +52,7 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
   Widget build(BuildContext context) {
     return ListView(
       children: [
-        // 1. Top Control Bar
+        // 1. Top Control Bar (Search + Register)
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -104,7 +106,7 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
           ),
           child: Column(
             children: [
-              // Header
+              // Table Header
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -130,15 +132,15 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                         flex: 2,
                         child: Text("Allergies", style: _tblHeaderStyle)),
                     SizedBox(
-                        width: 160,
-                        child: Text("Action",
+                        width: 200,
+                        child: Text("Actions",
                             textAlign: TextAlign.right,
                             style: _tblHeaderStyle)),
                   ],
                 ),
               ),
 
-              // Rows
+              // Table Body
               if (_isLoading)
                 const Padding(
                   padding: EdgeInsets.all(40.0),
@@ -167,6 +169,7 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                           horizontal: 16, vertical: 12),
                       child: Row(
                         children: [
+                          // ID
                           SizedBox(
                             width: 80,
                             child: Text(patient.id,
@@ -174,6 +177,7 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                                     fontWeight: FontWeight.w700,
                                     fontSize: 12.5)),
                           ),
+                          // Name
                           Expanded(
                             flex: 3,
                             child: Row(
@@ -197,17 +201,20 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                               ],
                             ),
                           ),
+                          // Mobile
                           Expanded(
                             flex: 2,
                             child: Text(patient.mobile,
                                 style: const TextStyle(
                                     fontSize: 13, color: AppColors.textMuted)),
                           ),
+                          // DOB & Gender
                           Expanded(
                             flex: 2,
                             child: Text("${patient.dob} (${patient.gender})",
                                 style: const TextStyle(fontSize: 12.5)),
                           ),
+                          // Blood Group
                           Expanded(
                             flex: 1,
                             child: Text(patient.bloodGroup,
@@ -215,6 +222,7 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                                     fontWeight: FontWeight.w600,
                                     fontSize: 12.5)),
                           ),
+                          // Allergies
                           Expanded(
                             flex: 2,
                             child: patient.allergies != null &&
@@ -232,28 +240,55 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                                         color: AppColors.textLight,
                                         fontSize: 12)),
                           ),
+                          // Action Buttons: [History] & [Consult]
                           SizedBox(
-                            width: 160,
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: ElevatedButton.icon(
-                                icon: const FaIcon(FontAwesomeIcons.stethoscope,
-                                    size: 11),
-                                label: const Text("Consult"),
-                                style: ElevatedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 6),
-                                  textStyle: const TextStyle(fontSize: 12),
+                            width: 200,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                // 1. Past Records / History Dialog Button
+                                OutlinedButton.icon(
+                                  icon: const FaIcon(
+                                      FontAwesomeIcons.clockRotateLeft,
+                                      size: 11),
+                                  label: const Text("History"),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    textStyle: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w500),
+                                  ),
+                                  onPressed: () {
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) => PatientHistoryDialog(
+                                          patient: patient),
+                                    );
+                                  },
                                 ),
-                                onPressed: () {
-                                  // 1. Lock patient into Riverpod state
-                                  ref
-                                      .read(activePatientProvider.notifier)
-                                      .state = patient;
-                                  // 2. Switch tab to Consultation
-                                  widget.onStartConsultation();
-                                },
-                              ),
+                                const SizedBox(width: 6),
+                                // 2. Start Consultation Button
+                                ElevatedButton.icon(
+                                  icon: const FaIcon(
+                                      FontAwesomeIcons.stethoscope,
+                                      size: 11),
+                                  label: const Text("Consult"),
+                                  style: ElevatedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 6),
+                                    textStyle: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  onPressed: () {
+                                    ref
+                                        .read(activePatientProvider.notifier)
+                                        .state = patient;
+                                    widget.onStartConsultation();
+                                  },
+                                ),
+                              ],
                             ),
                           ),
                         ],

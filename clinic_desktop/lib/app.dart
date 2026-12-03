@@ -1,3 +1,4 @@
+// lib/app.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -32,6 +33,7 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
             color: AppColors.bgSidebar,
             child: Column(
               children: [
+                // App Logo & Brand
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
@@ -61,6 +63,7 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                 _buildNavItem(
                     2, FontAwesomeIcons.prescriptionBottleMedical, "Inventory"),
                 const Spacer(),
+                // Database Status at bottom of sidebar
                 Container(
                   padding: const EdgeInsets.all(16),
                   margin: const EdgeInsets.all(12),
@@ -88,7 +91,7 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
           Expanded(
             child: Column(
               children: [
-                // Top Header Bar
+                // Contextual Top Header Bar
                 Container(
                   height: 64,
                   padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -96,24 +99,7 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                     color: AppColors.bgSurface,
                     border: Border(bottom: BorderSide(color: AppColors.border)),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      PatientSearchBar(),
-                      const Row(
-                        children: [
-                          Icon(Icons.circle,
-                              size: 10, color: AppColors.success),
-                          SizedBox(width: 6),
-                          Text(
-                            "Local SQLite Database",
-                            style: TextStyle(
-                                fontSize: 12, color: AppColors.textMuted),
-                          ),
-                        ],
-                      )
-                    ],
-                  ),
+                  child: _buildTopHeader(),
                 ),
 
                 // Canvas Area
@@ -130,6 +116,87 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
         ],
       ),
     );
+  }
+
+  /// Dynamically changes the top bar based on active tab
+  Widget _buildTopHeader() {
+    switch (_activeNavIndex) {
+      case 0:
+        // CONSULTATION TAB: Shows Patient Search Bar
+        return const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            PatientSearchBar(),
+            Row(
+              children: [
+                Icon(Icons.circle, size: 10, color: AppColors.success),
+                SizedBox(width: 6),
+                Text("Consultation Active",
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ],
+            ),
+          ],
+        );
+
+      case 1:
+        // PATIENTS TAB: Shows clean directory title (no search bar here!)
+        return const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                FaIcon(FontAwesomeIcons.users,
+                    size: 16, color: AppColors.primary),
+                SizedBox(width: 10),
+                Text(
+                  "Patient Directory & Records",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Icon(Icons.folder_shared_outlined,
+                    size: 16, color: AppColors.textMuted),
+                SizedBox(width: 6),
+                Text("Directory View",
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ],
+            ),
+          ],
+        );
+
+      case 2:
+        // INVENTORY TAB: Shows pharmacy stock management title
+        return const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                FaIcon(FontAwesomeIcons.prescriptionBottleMedical,
+                    size: 16, color: AppColors.primary),
+                SizedBox(width: 10),
+                Text(
+                  "Medicine & Pharmacy Stock",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Icon(Icons.inventory_2_outlined,
+                    size: 16, color: AppColors.textMuted),
+                SizedBox(width: 6),
+                Text("Real-Time Stock Tracking",
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ],
+            ),
+          ],
+        );
+
+      default:
+        return const SizedBox();
+    }
   }
 
   Widget _buildActiveView(activePatient) {

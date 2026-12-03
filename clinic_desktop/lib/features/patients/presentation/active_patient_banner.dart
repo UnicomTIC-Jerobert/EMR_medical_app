@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import 'patient_providers.dart';
+import '../../consultation/presentation/patient_history_dialog.dart';
 
 class ActivePatientBanner extends ConsumerWidget {
   const ActivePatientBanner({super.key});
@@ -144,11 +145,36 @@ class ActivePatientBanner extends ConsumerWidget {
               ),
             ],
           ),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.close, size: 14),
-            label: const Text("Change Patient"),
-            onPressed: () =>
-                ref.read(activePatientProvider.notifier).state = null,
+          Row(
+            children: [
+              ElevatedButton.icon(
+                icon: const FaIcon(FontAwesomeIcons.clockRotateLeft, size: 12),
+                label: const Text("Past Records"),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryLight,
+                  foregroundColor: AppColors.primary,
+                  elevation: 0,
+                  side: const BorderSide(color: Color(0xFFBFDBFE)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  textStyle: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                onPressed: () {
+                  showDialog(
+                    context: context,
+                    builder: (_) => PatientHistoryDialog(patient: patient),
+                  );
+                },
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.close, size: 14),
+                label: const Text("Change Patient"),
+                onPressed: () =>
+                    ref.read(activePatientProvider.notifier).state = null,
+              ),
+            ],
           ),
         ],
       ),
