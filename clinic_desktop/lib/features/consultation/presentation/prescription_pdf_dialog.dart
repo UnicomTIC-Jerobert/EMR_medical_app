@@ -1,3 +1,4 @@
+// lib/features/consultation/presentation/prescription_pdf_dialog.dart
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -12,6 +13,7 @@ class PrescriptionPdfDialog extends StatelessWidget {
   final String complaints;
   final List<PrescriptionItem> items;
   final String visitRef;
+  final String? allergyAlert; // Decoupled optional allergy warning
 
   const PrescriptionPdfDialog({
     super.key,
@@ -20,6 +22,7 @@ class PrescriptionPdfDialog extends StatelessWidget {
     required this.complaints,
     required this.items,
     required this.visitRef,
+    this.allergyAlert,
   });
 
   Future<pw.Document> _buildPdf() async {
@@ -43,28 +46,36 @@ class PrescriptionPdfDialog extends StatelessWidget {
                       pw.Text(
                         "OMNICLINIC MEDICAL WORKSTATION",
                         style: pw.TextStyle(
-                            fontSize: 16,
-                            fontWeight: pw.FontWeight.bold,
-                            color: PdfColors.blue900),
+                          fontSize: 16,
+                          fontWeight: pw.FontWeight.bold,
+                          color: PdfColors.blue900,
+                        ),
                       ),
                       pw.Text(
-                          "124 Healthcare Boulevard, Suite 400 • Tel: +1 (555) 019-2834",
-                          style: const pw.TextStyle(
-                              fontSize: 10, color: PdfColors.grey700)),
-                      pw.Text("Outpatient Medical Consultation File",
-                          style: const pw.TextStyle(
-                              fontSize: 9, color: PdfColors.grey600)),
+                        "124 Healthcare Boulevard, Suite 400 • Tel: +1 (555) 019-2834",
+                        style: const pw.TextStyle(
+                            fontSize: 10, color: PdfColors.grey700),
+                      ),
+                      pw.Text(
+                        "Outpatient Medical Consultation File",
+                        style: const pw.TextStyle(
+                            fontSize: 9, color: PdfColors.grey600),
+                      ),
                     ],
                   ),
                   pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.end,
                     children: [
-                      pw.Text("Dr. Arthur Vance, MD",
-                          style: pw.TextStyle(
-                              fontSize: 13, fontWeight: pw.FontWeight.bold)),
-                      pw.Text("Internal Medicine • Reg: #MED-948201",
-                          style: const pw.TextStyle(
-                              fontSize: 9, color: PdfColors.grey700)),
+                      pw.Text(
+                        "Dr. Arthur Vance, MD",
+                        style: pw.TextStyle(
+                            fontSize: 13, fontWeight: pw.FontWeight.bold),
+                      ),
+                      pw.Text(
+                        "Internal Medicine • Reg: #MED-948201",
+                        style: const pw.TextStyle(
+                            fontSize: 9, color: PdfColors.grey700),
+                      ),
                     ],
                   ),
                 ],
@@ -82,16 +93,21 @@ class PrescriptionPdfDialog extends StatelessWidget {
                 child: pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
-                    pw.Text("Patient: ${patient.fullName}",
-                        style: pw.TextStyle(
-                            fontWeight: pw.FontWeight.bold, fontSize: 10)),
+                    pw.Text(
+                      "Patient: ${patient.fullName}",
+                      style: pw.TextStyle(
+                          fontWeight: pw.FontWeight.bold, fontSize: 10),
+                    ),
                     pw.Text("ID: ${patient.id}",
                         style: const pw.TextStyle(fontSize: 10)),
-                    pw.Text("Gender/Age: ${patient.gender} (${patient.dob})",
-                        style: const pw.TextStyle(fontSize: 10)),
                     pw.Text(
-                        "Date: ${DateTime.now().toLocal().toString().split(' ')[0]}",
-                        style: const pw.TextStyle(fontSize: 10)),
+                      "Gender/Age: ${patient.gender} (${patient.dob})",
+                      style: const pw.TextStyle(fontSize: 10),
+                    ),
+                    pw.Text(
+                      "Date: ${DateTime.now().toLocal().toString().split(' ')[0]}",
+                      style: const pw.TextStyle(fontSize: 10),
+                    ),
                     pw.Text("Ref: $visitRef",
                         style: const pw.TextStyle(fontSize: 10)),
                   ],
@@ -102,29 +118,40 @@ class PrescriptionPdfDialog extends StatelessWidget {
               // 3. Vitals Strip
               pw.Row(
                 children: [
-                  pw.Text("Vitals: ",
-                      style: pw.TextStyle(
-                          fontWeight: pw.FontWeight.bold, fontSize: 10)),
-                  pw.Text("BP: ${clinicalData.bp} mmHg  |  ",
-                      style: const pw.TextStyle(fontSize: 9.5)),
-                  pw.Text("Pulse: ${clinicalData.pulse} bpm  |  ",
-                      style: const pw.TextStyle(fontSize: 9.5)),
-                  pw.Text("Temp: ${clinicalData.temperature} °F  |  ",
-                      style: const pw.TextStyle(fontSize: 9.5)),
-                  pw.Text("Weight: ${clinicalData.weight} kg  |  ",
-                      style: const pw.TextStyle(fontSize: 9.5)),
-                  pw.Text("SpO2: ${clinicalData.spo2}%",
-                      style: const pw.TextStyle(fontSize: 9.5)),
+                  pw.Text(
+                    "Vitals: ",
+                    style: pw.TextStyle(
+                        fontWeight: pw.FontWeight.bold, fontSize: 10),
+                  ),
+                  if (clinicalData.bp.isNotEmpty)
+                    pw.Text("BP: ${clinicalData.bp} mmHg  |  ",
+                        style: const pw.TextStyle(fontSize: 9.5)),
+                  if (clinicalData.pulse.isNotEmpty)
+                    pw.Text("Pulse: ${clinicalData.pulse} bpm  |  ",
+                        style: const pw.TextStyle(fontSize: 9.5)),
+                  if (clinicalData.temperature.isNotEmpty)
+                    pw.Text("Temp: ${clinicalData.temperature} °F  |  ",
+                        style: const pw.TextStyle(fontSize: 9.5)),
+                  if (clinicalData.weight.isNotEmpty)
+                    pw.Text("Weight: ${clinicalData.weight} kg  |  ",
+                        style: const pw.TextStyle(fontSize: 9.5)),
+                  if (clinicalData.spo2.isNotEmpty)
+                    pw.Text("SpO2: ${clinicalData.spo2}%",
+                        style: const pw.TextStyle(fontSize: 9.5)),
                 ],
               ),
-              if (patient.allergies != null &&
-                  patient.allergies!.isNotEmpty) ...[
+
+              // Decoupled Allergy Alert Check
+              if (allergyAlert != null && allergyAlert!.isNotEmpty) ...[
                 pw.SizedBox(height: 4),
-                pw.Text("Allergies: ${patient.allergies}",
-                    style: pw.TextStyle(
-                        color: PdfColors.red800,
-                        fontSize: 9.5,
-                        fontWeight: pw.FontWeight.bold)),
+                pw.Text(
+                  "Allergy Alert: $allergyAlert",
+                  style: pw.TextStyle(
+                    color: PdfColors.red800,
+                    fontSize: 9.5,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
               ],
               pw.SizedBox(height: 10),
 
@@ -135,11 +162,13 @@ class PrescriptionPdfDialog extends StatelessWidget {
               ],
 
               // 4. Rx Symbol
-              pw.Text("Rx",
-                  style: pw.TextStyle(
-                      fontSize: 22,
-                      fontWeight: pw.FontWeight.bold,
-                      color: PdfColors.blue900)),
+              pw.Text(
+                "Rx",
+                style: pw.TextStyle(
+                    fontSize: 22,
+                    fontWeight: pw.FontWeight.bold,
+                    color: PdfColors.blue900),
+              ),
               pw.SizedBox(height: 6),
 
               // 5. Prescription Table
@@ -183,9 +212,11 @@ class PrescriptionPdfDialog extends StatelessWidget {
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [
-                  pw.Text("Generated via OmniClinic Native Desktop Workstation",
-                      style: const pw.TextStyle(
-                          fontSize: 8, color: PdfColors.grey600)),
+                  pw.Text(
+                    "Generated via OmniClinic Native Desktop Workstation",
+                    style: const pw.TextStyle(
+                        fontSize: 8, color: PdfColors.grey600),
+                  ),
                   pw.Column(
                     children: [
                       pw.Container(
@@ -215,24 +246,23 @@ class PrescriptionPdfDialog extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 850, maxHeight: 800),
         child: Column(
           children: [
-            // Modal Top Bar
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text("Prescription Preview & Native OS Print",
-                      style:
-                          TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                  const Text(
+                    "Prescription Preview & Native OS Print",
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                  ),
                   IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(context).pop()),
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
                 ],
               ),
             ),
             const Divider(height: 1, color: AppColors.border),
-
-            // Embedded Flutter PDF Previewer with direct OS printer integration
             Expanded(
               child: PdfPreview(
                 build: (format) async => (await _buildPdf()).save(),

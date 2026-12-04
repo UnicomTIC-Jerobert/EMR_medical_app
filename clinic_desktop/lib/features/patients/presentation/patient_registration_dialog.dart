@@ -1,3 +1,4 @@
+// lib/features/patients/presentation/patient_registration_dialog.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -19,11 +20,11 @@ class _PatientRegistrationDialogState
   final _nameController = TextEditingController();
   final _mobileController = TextEditingController();
   final _dobController = TextEditingController();
-  final _allergiesController = TextEditingController();
   final _addressController = TextEditingController();
+  final _emergencyController = TextEditingController();
 
   String _gender = 'Male';
-  String _bloodGroup = 'O+';
+  String _initialBloodGroup = 'Unknown';
   bool _isSaving = false;
 
   @override
@@ -31,8 +32,8 @@ class _PatientRegistrationDialogState
     _nameController.dispose();
     _mobileController.dispose();
     _dobController.dispose();
-    _allergiesController.dispose();
     _addressController.dispose();
+    _emergencyController.dispose();
     super.dispose();
   }
 
@@ -48,20 +49,18 @@ class _PatientRegistrationDialogState
                 mobile: _mobileController.text.trim(),
                 dob: _dobController.text.trim(),
                 gender: _gender,
-                bloodGroup: _bloodGroup,
-                allergies: _allergiesController.text.trim(),
                 address: _addressController.text.trim(),
+                emergencyContact: _emergencyController.text.trim(),
+                initialBloodGroup: _initialBloodGroup,
               );
 
-      // Lock this new patient into consultation
       ref.read(activePatientProvider.notifier).state = newPatient;
 
       if (mounted) {
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content:
-                Text('Patient ${newPatient.fullName} registered successfully!'),
+            content: Text('Patient ${newPatient.fullName} registered!'),
             backgroundColor: AppColors.success,
           ),
         );
@@ -86,7 +85,6 @@ class _PatientRegistrationDialogState
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Header
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -95,22 +93,17 @@ class _PatientRegistrationDialogState
                         FaIcon(FontAwesomeIcons.userPlus,
                             size: 16, color: AppColors.primary),
                         SizedBox(width: 10),
-                        Text(
-                          "Register New Patient",
-                          style: TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.w700),
-                        ),
+                        Text("Register New Patient (Administrative)",
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w700)),
                       ],
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close, size: 20),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () => Navigator.of(context).pop()),
                   ],
                 ),
                 const Divider(height: 24, color: AppColors.border),
-
-                // Form Fields
                 TextFormField(
                   controller: _nameController,
                   decoration: const InputDecoration(
@@ -119,7 +112,6 @@ class _PatientRegistrationDialogState
                       v == null || v.trim().isEmpty ? "Required" : null,
                 ),
                 const SizedBox(height: 14),
-
                 Row(
                   children: [
                     Expanded(
@@ -147,7 +139,6 @@ class _PatientRegistrationDialogState
                   ],
                 ),
                 const SizedBox(height: 14),
-
                 Row(
                   children: [
                     Expanded(
@@ -164,54 +155,48 @@ class _PatientRegistrationDialogState
                     const SizedBox(width: 14),
                     Expanded(
                       child: DropdownButtonFormField<String>(
-                        value: _bloodGroup,
-                        decoration:
-                            const InputDecoration(labelText: "Blood Group"),
+                        value: _initialBloodGroup,
+                        decoration: const InputDecoration(
+                            labelText: "Initial Blood Group"),
                         items: [
+                          'Unknown',
+                          'O+',
+                          'O-',
                           'A+',
                           'A-',
                           'B+',
                           'B-',
-                          'O+',
-                          'O-',
                           'AB+',
                           'AB-'
                         ]
                             .map((b) =>
                                 DropdownMenuItem(value: b, child: Text(b)))
                             .toList(),
-                        onChanged: (v) => setState(() => _bloodGroup = v!),
+                        onChanged: (v) =>
+                            setState(() => _initialBloodGroup = v!),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 14),
-
                 TextFormField(
-                  controller: _allergiesController,
+                  controller: _emergencyController,
                   decoration: const InputDecoration(
-                    labelText: "Known Drug Allergies",
-                    hintText: "e.g. Penicillin, Sulfa (Leave blank if none)",
-                  ),
+                      labelText: "Emergency Contact", hintText: "Name & Phone"),
                 ),
                 const SizedBox(height: 14),
-
                 TextFormField(
                   controller: _addressController,
                   decoration: const InputDecoration(
                       labelText: "Address", hintText: "Street, City"),
                 ),
-
                 const SizedBox(height: 24),
-
-                // Action Buttons
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text("Cancel"),
-                    ),
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text("Cancel")),
                     const SizedBox(width: 10),
                     ElevatedButton(
                       onPressed: _isSaving ? null : _handleSave,
@@ -220,8 +205,7 @@ class _PatientRegistrationDialogState
                               width: 16,
                               height: 16,
                               child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
-                            )
+                                  strokeWidth: 2, color: Colors.white))
                           : const Text("Save & Start Consultation"),
                     ),
                   ],

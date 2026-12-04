@@ -1,7 +1,10 @@
+// lib/features/patients/data/patient_repository.dart
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../../../core/database/database_service.dart';
 import '../models/patient.dart';
+import '../models/medical_profile.dart';
 
 final patientRepositoryProvider = Provider<PatientRepository>((ref) {
   final dbService = ref.watch(databaseServiceProvider);
@@ -13,37 +16,18 @@ class PatientRepository {
 
   PatientRepository(this._dbService);
 
-  Patient _fromRow(Map<String, dynamic> row) {
-    return Patient(
-      id: row['id'] as String,
-      fullName: row['full_name'] as String,
-      mobile: row['mobile'] as String,
-      dob: row['dob'] as String,
-      gender: row['gender'] as String,
-      bloodGroup: row['blood_group'] as String,
-      allergies: row['allergies'] as String?,
-      address: row['address'] as String?,
-      createdAt: DateTime.parse(row['created_at'] as String),
-    );
-  }
-
-  /// Fetch all patients ordered by most recently registered
   Future<List<Patient>> getAllPatients() async {
     final db = await _dbService.database;
-    final List<Map<String, dynamic>> results = await db.query(
-      'patients',
-      orderBy: 'created_at DESC',
-    );
-    return results.map(_fromRow).toList();
+    final results = await db.query('patients', orderBy: 'created_at DESC');
+    return results.map(Patient.fromRow).toList();
   }
 
-  /// Multi-attribute index query (Name, Mobile, DOB)
   Future<List<Patient>> searchPatients(String query) async {
     final cleanQ = query.trim().toLowerCase();
     if (cleanQ.length < 2) return [];
 
     final db = await _dbService.database;
-    final List<Map<String, dynamic>> results = await db.rawQuery(
+    final results = await db.rawQuery(
       '''
       SELECT * FROM patients
       WHERE lower(full_name) LIKE ? 
@@ -54,23 +38,62 @@ class PatientRepository {
       ''',
       ['%$cleanQ%', '%$cleanQ%', '%$cleanQ%'],
     );
-
-    return results.map(_fromRow).toList();
+    return results.map(Patient.fromRow).toList();
   }
 
-  /// Insert a new patient into SQLite
+  /// Fetch the decoupled clinical profile for a patient
+  Future<MedicalProfile> getMedicalProfile(String patientId) async {
+    final db = await _dbService.database;
+    final rows = await db.query(
+      'patient_medical_profiles',
+      where: 'patient_id = ?',
+      whereArgs: [patientId],
+    );
+
+    if (rows.isEmpty) {
+      return MedicalProfile(
+        patientId: patientId,
+        updatedAt: DateTime.now(),
+      );
+    }
+
+    return MedicalProfile.fromRow(rows.first);
+  }
+
+  /// Save or update a patient's clinical medical profile
+  Future<void> saveMedicalProfile(MedicalProfile profile) async {
+    final db = await _dbService.database;
+    final now = DateTime.now().toIso8601String();
+
+    await db.insert(
+      'patient_medical_profiles',
+      {
+        'patient_id': profile.patientId,
+        'blood_group': profile.bloodGroup,
+        'is_pregnant': profile.isPregnant ? 1 : 0,
+        'allergies_json':
+            jsonEncode(profile.allergies.map((a) => a.toMap()).toList()),
+        'chronic_conditions_json': jsonEncode(profile.chronicConditions),
+        'maintenance_meds_json': jsonEncode(profile.maintenanceMeds),
+        'surgeries_json': jsonEncode(profile.surgeries),
+        'implants': profile.implants,
+        'updated_at': now,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Register patient and create an initial blank medical profile
   Future<Patient> createPatient({
     required String fullName,
     required String mobile,
     required String dob,
     required String gender,
-    required String bloodGroup,
-    String? allergies,
     String? address,
+    String? emergencyContact,
+    String initialBloodGroup = 'Unknown',
   }) async {
     final db = await _dbService.database;
-
-    // Generate unique ID based on count
     final countResult =
         await db.rawQuery('SELECT COUNT(*) as count FROM patients');
     final count =
@@ -78,16 +101,31 @@ class PatientRepository {
     final patientId = 'P-${1000 + count + 1}';
     final now = DateTime.now().toIso8601String();
 
-    await db.insert('patients', {
-      'id': patientId,
-      'full_name': fullName,
-      'mobile': mobile,
-      'dob': dob,
-      'gender': gender,
-      'blood_group': bloodGroup,
-      'allergies': allergies?.trim().isEmpty == true ? null : allergies,
-      'address': address?.trim().isEmpty == true ? null : address,
-      'created_at': now,
+    await db.transaction((txn) async {
+      // 1. Insert pure administrative record
+      await txn.insert('patients', {
+        'id': patientId,
+        'full_name': fullName,
+        'mobile': mobile,
+        'dob': dob,
+        'gender': gender,
+        'address': address,
+        'emergency_contact': emergencyContact,
+        'created_at': now,
+      });
+
+      // 2. Initialize clinical profile record
+      await txn.insert('patient_medical_profiles', {
+        'patient_id': patientId,
+        'blood_group': initialBloodGroup,
+        'is_pregnant': 0,
+        'allergies_json': jsonEncode([]),
+        'chronic_conditions_json': jsonEncode([]),
+        'maintenance_meds_json': jsonEncode([]),
+        'surgeries_json': jsonEncode([]),
+        'implants': 'None',
+        'updated_at': now,
+      });
     });
 
     return Patient(
@@ -96,9 +134,8 @@ class PatientRepository {
       mobile: mobile,
       dob: dob,
       gender: gender,
-      bloodGroup: bloodGroup,
-      allergies: allergies?.trim().isEmpty == true ? null : allergies,
-      address: address?.trim().isEmpty == true ? null : address,
+      address: address,
+      emergencyContact: emergencyContact,
       createdAt: DateTime.parse(now),
     );
   }

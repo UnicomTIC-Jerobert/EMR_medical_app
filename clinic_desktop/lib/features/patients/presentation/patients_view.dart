@@ -127,10 +127,9 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                         flex: 2,
                         child: Text("DOB & Gender", style: _tblHeaderStyle)),
                     Expanded(
-                        flex: 1, child: Text("Blood", style: _tblHeaderStyle)),
-                    Expanded(
-                        flex: 2,
-                        child: Text("Allergies", style: _tblHeaderStyle)),
+                        flex: 3,
+                        child: Text("Emergency Contact / Address",
+                            style: _tblHeaderStyle)),
                     SizedBox(
                         width: 200,
                         child: Text("Actions",
@@ -216,29 +215,14 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                           ),
                           // Blood Group
                           Expanded(
-                            flex: 1,
-                            child: Text(patient.bloodGroup,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 12.5)),
-                          ),
-                          // Allergies
-                          Expanded(
-                            flex: 2,
-                            child: patient.allergies != null &&
-                                    patient.allergies!.isNotEmpty &&
-                                    patient.allergies != 'None'
-                                ? Text(
-                                    patient.allergies!,
-                                    style: const TextStyle(
-                                        color: AppColors.danger,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 12),
-                                  )
-                                : const Text("None",
-                                    style: TextStyle(
-                                        color: AppColors.textLight,
-                                        fontSize: 12)),
+                            flex: 3,
+                            child: Text(
+                              patient.emergencyContact ??
+                                  patient.address ??
+                                  "—",
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppColors.textMuted),
+                            ),
                           ),
                           // Action Buttons: [History] & [Consult]
                           SizedBox(

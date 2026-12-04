@@ -1,3 +1,4 @@
+// lib/core/database/database_service.dart
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,7 +33,7 @@ class DatabaseService {
     return await databaseFactory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 2, // Incremented to version 2
+        version: 3, // Incremented to Version 3
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
         onConfigure: (db) async {
@@ -44,7 +45,7 @@ class DatabaseService {
   }
 
   Future<void> _onCreate(Database db, int version) async {
-    // 1. Patients Table
+    // 1. Pure Administrative Demographics
     await db.execute('''
       CREATE TABLE patients (
         id TEXT PRIMARY KEY,
@@ -52,14 +53,29 @@ class DatabaseService {
         mobile TEXT NOT NULL,
         dob TEXT NOT NULL,
         gender TEXT NOT NULL,
-        blood_group TEXT NOT NULL,
-        allergies TEXT,
         address TEXT,
+        emergency_contact TEXT,
         created_at TEXT NOT NULL
       );
     ''');
 
-    // 2. Master Symptoms Catalog
+    // 2. Longitudinal Clinical Profile (Decoupled)
+    await db.execute('''
+      CREATE TABLE patient_medical_profiles (
+        patient_id TEXT PRIMARY KEY,
+        blood_group TEXT DEFAULT 'Unknown',
+        is_pregnant INTEGER DEFAULT 0,
+        allergies_json TEXT NOT NULL,           -- Structured JSON list of AllergyItem
+        chronic_conditions_json TEXT NOT NULL,  -- JSON list of strings (e.g. Hypertension, Asthma)
+        maintenance_meds_json TEXT NOT NULL,    -- JSON list of daily meds
+        surgeries_json TEXT NOT NULL,           -- JSON list of past surgeries
+        implants TEXT,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (patient_id) REFERENCES patients (id) ON DELETE CASCADE
+      );
+    ''');
+
+    // 3. Master Symptoms Catalog
     await db.execute('''
       CREATE TABLE master_symptoms (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -67,7 +83,7 @@ class DatabaseService {
       );
     ''');
 
-    // 3. Medicines Master Catalog (Catalog info only - stock & prices live in batches)
+    // 4. Medicines Catalog
     await db.execute('''
       CREATE TABLE medicines (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,7 +94,7 @@ class DatabaseService {
       );
     ''');
 
-    // 4. Medicine Batches (Lot Tracking, Expiry, Cost, Selling Price)
+    // 5. Medicine Batches
     await db.execute('''
       CREATE TABLE medicine_batches (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -94,23 +110,23 @@ class DatabaseService {
       );
     ''');
 
-    // 5. Stock Transactions (Append-Only Audit Ledger)
+    // 6. Stock Transactions Ledger
     await db.execute('''
       CREATE TABLE stock_transactions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         medicine_id INTEGER NOT NULL,
         batch_id INTEGER NOT NULL,
-        transaction_type TEXT NOT NULL, -- 'INWARD' or 'DISPENSED'
+        transaction_type TEXT NOT NULL,
         quantity INTEGER NOT NULL,
         unit_price REAL NOT NULL,
-        reference_id TEXT, -- visit_id or invoice_no
+        reference_id TEXT,
         timestamp TEXT NOT NULL,
         FOREIGN KEY (medicine_id) REFERENCES medicines (id),
         FOREIGN KEY (batch_id) REFERENCES medicine_batches (id)
       );
     ''');
 
-    // 6. Visits Table
+    // 7. Visits Table
     await db.execute('''
       CREATE TABLE visits (
         id TEXT PRIMARY KEY,
@@ -127,75 +143,81 @@ class DatabaseService {
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      // Create new Batch & Ledger tables if upgrading from v1
+    if (oldVersion < 3) {
+      // Create new decoupled clinical profile table
       await db.execute('''
-        CREATE TABLE IF NOT EXISTS medicine_batches (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          medicine_id INTEGER NOT NULL,
-          batch_number TEXT NOT NULL,
-          quantity_received INTEGER NOT NULL,
-          quantity_remaining INTEGER NOT NULL,
-          cost_price REAL NOT NULL,
-          selling_price REAL NOT NULL,
-          expiry_date TEXT NOT NULL,
-          received_date TEXT NOT NULL,
-          FOREIGN KEY (medicine_id) REFERENCES medicines (id) ON DELETE CASCADE
+        CREATE TABLE IF NOT EXISTS patient_medical_profiles (
+          patient_id TEXT PRIMARY KEY,
+          blood_group TEXT DEFAULT 'Unknown',
+          is_pregnant INTEGER DEFAULT 0,
+          allergies_json TEXT NOT NULL,
+          chronic_conditions_json TEXT NOT NULL,
+          maintenance_meds_json TEXT NOT NULL,
+          surgeries_json TEXT NOT NULL,
+          implants TEXT,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (patient_id) REFERENCES patients (id) ON DELETE CASCADE
         );
       ''');
 
-      await db.execute('''
-        CREATE TABLE IF NOT EXISTS stock_transactions (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          medicine_id INTEGER NOT NULL,
-          batch_id INTEGER NOT NULL,
-          transaction_type TEXT NOT NULL,
-          quantity INTEGER NOT NULL,
-          unit_price REAL NOT NULL,
-          reference_id TEXT,
-          timestamp TEXT NOT NULL,
-          FOREIGN KEY (medicine_id) REFERENCES medicines (id),
-          FOREIGN KEY (batch_id) REFERENCES medicine_batches (id)
-        );
-      ''');
-
-      // Seed initial batches for existing medicines
-      await _seedBatchesForExistingMedicines(db);
+      // Seed baseline profiles for existing patients
+      await _seedProfilesForExistingPatients(db);
     }
   }
 
-  Future<void> _seedBatchesForExistingMedicines(Database db) async {
-    final meds = await db.query('medicines');
-    final now = DateTime.now();
+  Future<void> _seedProfilesForExistingPatients(Database db) async {
+    final now = DateTime.now().toIso8601String();
 
-    for (var med in meds) {
-      final medId = med['id'] as int;
-      final batchId = await db.insert('medicine_batches', {
-        'medicine_id': medId,
-        'batch_number': 'LOT-INIT-${100 + medId}',
-        'quantity_received': 100,
-        'quantity_remaining': 100,
-        'cost_price': 5.0,
-        'selling_price': 8.5,
-        'expiry_date':
-            now.add(const Duration(days: 365)).toIso8601String().split('T')[0],
-        'received_date': now.toIso8601String(),
-      });
+    // Profile for P-1001 (Robert Chen)
+    await db.insert(
+        'patient_medical_profiles',
+        {
+          'patient_id': 'P-1001',
+          'blood_group': 'O+',
+          'is_pregnant': 0,
+          'allergies_json': jsonEncode([
+            {
+              'allergen': 'Penicillin',
+              'severity': 'HIGH',
+              'reaction': 'Anaphylaxis / Throat Swelling'
+            }
+          ]),
+          'chronic_conditions_json':
+              jsonEncode(['Hypertension', 'Dyslipidemia']),
+          'maintenance_meds_json': jsonEncode(['Amlodipine 5mg daily']),
+          'surgeries_json': jsonEncode(['Appendectomy (2018)']),
+          'implants': 'None',
+          'updated_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace);
 
-      await db.insert('stock_transactions', {
-        'medicine_id': medId,
-        'batch_id': batchId,
-        'transaction_type': 'INWARD',
-        'quantity': 100,
-        'unit_price': 5.0,
-        'reference_id': 'INITIAL_MIGRATION',
-        'timestamp': now.toIso8601String(),
-      });
-    }
+    // Profile for P-1002 (Sarah Jenkins)
+    await db.insert(
+        'patient_medical_profiles',
+        {
+          'patient_id': 'P-1002',
+          'blood_group': 'A+',
+          'is_pregnant': 1, // Pregnant flag
+          'allergies_json': jsonEncode([
+            {
+              'allergen': 'Sulfa Drugs',
+              'severity': 'MODERATE',
+              'reaction': 'Skin Hives & Rash'
+            }
+          ]),
+          'chronic_conditions_json': jsonEncode(['Bronchial Asthma']),
+          'maintenance_meds_json': jsonEncode(['Salbutamol Inhaler PRN']),
+          'surgeries_json': jsonEncode([]),
+          'implants': 'None',
+          'updated_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> _seedInitialData(Database db) async {
-    // Seed Master Symptoms
+    final now = DateTime.now().toIso8601String();
+
+    // 1. Symptoms
     final defaultSymptoms = [
       'fever',
       'headache',
@@ -218,22 +240,20 @@ class DatabaseService {
       'hypertension',
       'diabetes'
     ];
-
     for (var s in defaultSymptoms) {
       await db.insert('master_symptoms', {'name': s});
     }
 
-    // Seed Sample Patients
+    // 2. Pure Administrative Patients
     await db.insert('patients', {
       'id': 'P-1001',
       'full_name': 'Robert Chen',
       'mobile': '9876543210',
       'dob': '1985-06-14',
       'gender': 'Male',
-      'blood_group': 'O+',
-      'allergies': 'Penicillin',
       'address': '42 Elm Street, Springfield',
-      'created_at': DateTime.now().toIso8601String(),
+      'emergency_contact': 'Linda Chen (+1 555-0192)',
+      'created_at': now,
     });
 
     await db.insert('patients', {
@@ -242,13 +262,15 @@ class DatabaseService {
       'mobile': '9845123456',
       'dob': '1992-11-23',
       'gender': 'Female',
-      'blood_group': 'A+',
-      'allergies': 'None',
       'address': '109 Baker Avenue, Springfield',
-      'created_at': DateTime.now().toIso8601String(),
+      'emergency_contact': 'Mark Jenkins (+1 555-0144)',
+      'created_at': now,
     });
 
-    // Seed Sample Medicines & Initial Batches
+    // 3. Clinical Medical Profiles
+    await _seedProfilesForExistingPatients(db);
+
+    // 4. Sample Medicines & Batches
     final sampleMeds = [
       {
         'brand': 'Dolo 650',
@@ -296,8 +318,6 @@ class DatabaseService {
       },
     ];
 
-    final now = DateTime.now();
-
     for (var m in sampleMeds) {
       final medId = await db.insert('medicines', {
         'brand_name': m['brand'],
@@ -313,11 +333,11 @@ class DatabaseService {
         'quantity_remaining': m['qty'],
         'cost_price': m['cost'],
         'selling_price': m['sell'],
-        'expiry_date': now
+        'expiry_date': DateTime.now()
             .add(Duration(days: m['expDays'] as int))
             .toIso8601String()
             .split('T')[0],
-        'received_date': now.toIso8601String(),
+        'received_date': now,
       });
 
       await db.insert('stock_transactions', {
@@ -327,7 +347,7 @@ class DatabaseService {
         'quantity': m['qty'],
         'unit_price': m['cost'],
         'reference_id': 'INITIAL_STOCK',
-        'timestamp': now.toIso8601String(),
+        'timestamp': now,
       });
     }
   }
