@@ -1,9 +1,12 @@
+// lib/features/inventory/presentation/inventory_view.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/medicine_repository.dart';
 import 'add_medicine_dialog.dart';
+import 'receive_batch_dialog.dart';
+import 'batch_history_dialog.dart';
 
 class InventoryView extends ConsumerStatefulWidget {
   const InventoryView({super.key});
@@ -27,13 +30,12 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
     final medRepo = ref.watch(medicineRepositoryProvider);
     final allMeds = medRepo.medicines;
 
-    // KPI Metrics
-    final totalUnits = allMeds.fold<int>(0, (sum, m) => sum + m.stockQty);
+    // Metrics derived from live batches
+    final totalUnits = allMeds.fold<int>(0, (sum, m) => sum + m.totalStock);
     final lowStockCount =
-        allMeds.where((m) => m.stockQty <= 20 && m.stockQty > 0).length;
-    final outOfStockCount = allMeds.where((m) => m.stockQty == 0).length;
+        allMeds.where((m) => m.totalStock <= 20 && m.totalStock > 0).length;
+    final outOfStockCount = allMeds.where((m) => m.totalStock == 0).length;
 
-    // Filter Logic
     final query = _searchController.text.trim().toLowerCase();
     final filtered = allMeds.where((m) {
       final matchesSearch = query.isEmpty ||
@@ -53,7 +55,7 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
           children: [
             Expanded(
               child: _buildKpiCard(
-                label: "Total Inventory Units",
+                label: "Total Units in Stock",
                 value: totalUnits.toString(),
                 icon: FontAwesomeIcons.boxesStacked,
                 iconColor: AppColors.primary,
@@ -156,7 +158,6 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
           ),
           child: Column(
             children: [
-              // Table Header
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -168,31 +169,29 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                   children: [
                     Expanded(
                         flex: 3,
-                        child:
-                            Text("Brand Name & Tags", style: _tblHeaderStyle)),
+                        child: Text("Brand Name & Symptoms",
+                            style: _tblHeaderStyle)),
                     Expanded(
                         flex: 3,
-                        child: Text("Generic Formulation",
+                        child: Text("Generic Chemical Name",
                             style: _tblHeaderStyle)),
                     Expanded(
                         flex: 2,
                         child: Text("Category", style: _tblHeaderStyle)),
                     Expanded(
                         flex: 2,
-                        child: Text("Stock Status", style: _tblHeaderStyle)),
+                        child: Text("Total Available", style: _tblHeaderStyle)),
                     Expanded(
-                        flex: 1,
-                        child: Text("Unit Price", style: _tblHeaderStyle)),
+                        flex: 2,
+                        child: Text("Active Price", style: _tblHeaderStyle)),
                     SizedBox(
-                        width: 140,
-                        child: Text("Quick Restock",
+                        width: 180,
+                        child: Text("Batch Actions",
                             textAlign: TextAlign.right,
                             style: _tblHeaderStyle)),
                   ],
                 ),
               ),
-
-              // Table Body
               if (filtered.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(40.0),
@@ -210,8 +209,8 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                       const Divider(height: 1, color: AppColors.border),
                   itemBuilder: (context, index) {
                     final med = filtered[index];
-                    final isOutOfStock = med.stockQty == 0;
-                    final isLowStock = med.stockQty <= 20;
+                    final isOutOfStock = med.totalStock == 0;
+                    final isLowStock = med.totalStock <= 20;
 
                     return Padding(
                       padding: const EdgeInsets.symmetric(
@@ -283,7 +282,7 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(
-                                    "${med.stockQty} units",
+                                    "${med.totalStock} units",
                                     style: TextStyle(
                                       color: isOutOfStock
                                           ? AppColors.danger
@@ -299,21 +298,62 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                             ),
                           ),
                           Expanded(
-                            flex: 1,
-                            child: Text("\$${med.unitPrice.toStringAsFixed(2)}",
-                                style: const TextStyle(
-                                    fontSize: 13, fontWeight: FontWeight.w600)),
+                            flex: 2,
+                            child: med.activeSellingPrice > 0
+                                ? Text(
+                                    "\$${med.activeSellingPrice.toStringAsFixed(2)}",
+                                    style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600))
+                                : const Text("No active batch",
+                                    style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.textLight)),
                           ),
                           SizedBox(
-                            width: 140,
+                            width: 180,
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
-                                _buildRestockBtn(
-                                    "+20", () => medRepo.addStock(med.id, 20)),
+                                // View Batch & Pricing History
+                                OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 6),
+                                    textStyle: const TextStyle(fontSize: 11),
+                                  ),
+                                  onPressed: () {
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) =>
+                                          BatchHistoryDialog(medicine: med),
+                                    );
+                                  },
+                                  child: const FaIcon(
+                                      FontAwesomeIcons.clockRotateLeft,
+                                      size: 11),
+                                ),
                                 const SizedBox(width: 6),
-                                _buildRestockBtn(
-                                    "+50", () => medRepo.addStock(med.id, 50)),
+                                // Inward Stock / Add Batch
+                                ElevatedButton.icon(
+                                  icon: const FaIcon(FontAwesomeIcons.plus,
+                                      size: 10),
+                                  label: const Text("Inward"),
+                                  style: ElevatedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    textStyle: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  onPressed: () {
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) =>
+                                          ReceiveBatchDialog(medicine: med),
+                                    );
+                                  },
+                                ),
                               ],
                             ),
                           ),
@@ -377,26 +417,6 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
             child: Center(child: FaIcon(icon, size: 18, color: iconColor)),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildRestockBtn(String text, VoidCallback onPressed) {
-    return InkWell(
-      onTap: onPressed,
-      borderRadius: BorderRadius.circular(4),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF1F5F9),
-          border: Border.all(color: AppColors.border),
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Text(text,
-            style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textMain)),
       ),
     );
   }

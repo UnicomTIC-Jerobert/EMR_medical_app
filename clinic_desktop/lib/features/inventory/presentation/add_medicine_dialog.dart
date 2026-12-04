@@ -1,3 +1,4 @@
+// lib/features/inventory/presentation/add_medicine_dialog.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -16,18 +17,30 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
   final _formKey = GlobalKey<FormState>();
   final _brandController = TextEditingController();
   final _genericController = TextEditingController();
+  final _batchController =
+      TextEditingController(text: 'LOT-${DateTime.now().year}-01');
   final _stockController = TextEditingController(text: '100');
-  final _priceController = TextEditingController(text: '10.0');
-  List<String> _selectedSymptoms = [];
+  final _costPriceController = TextEditingController(text: '5.0');
+  final _sellingPriceController = TextEditingController(text: '8.5');
+  final _expiryController = TextEditingController(
+    text: DateTime.now()
+        .add(const Duration(days: 365))
+        .toIso8601String()
+        .split('T')[0],
+  );
 
+  List<String> _selectedSymptoms = [];
   String _category = 'Antibiotic';
 
   @override
   void dispose() {
     _brandController.dispose();
     _genericController.dispose();
+    _batchController.dispose();
     _stockController.dispose();
-    _priceController.dispose();
+    _costPriceController.dispose();
+    _sellingPriceController.dispose();
+    _expiryController.dispose();
     super.dispose();
   }
 
@@ -38,15 +51,18 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
           brandName: _brandController.text.trim(),
           genericName: _genericController.text.trim(),
           category: _category,
-          stockQty: int.tryParse(_stockController.text) ?? 50,
-          unitPrice: double.tryParse(_priceController.text) ?? 5.0,
           symptoms: _selectedSymptoms,
+          initialBatchNumber: _batchController.text.trim(),
+          initialQuantity: int.tryParse(_stockController.text) ?? 100,
+          costPrice: double.tryParse(_costPriceController.text) ?? 5.0,
+          sellingPrice: double.tryParse(_sellingPriceController.text) ?? 8.5,
+          expiryDate: _expiryController.text.trim(),
         );
 
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('New medicine added to inventory!'),
+        content: Text('Medicine and initial stock batch recorded!'),
         backgroundColor: AppColors.success,
       ),
     );
@@ -58,7 +74,7 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       backgroundColor: AppColors.bgSurface,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 580, maxHeight: 680),
+        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 720),
         child: Padding(
           padding: const EdgeInsets.all(24.0),
           child: Form(
@@ -77,7 +93,7 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                               size: 16, color: AppColors.primary),
                           SizedBox(width: 10),
                           Text(
-                            "Add Medicine to Inventory",
+                            "Add Medicine & Initial Batch",
                             style: TextStyle(
                                 fontSize: 16, fontWeight: FontWeight.w700),
                           ),
@@ -98,9 +114,8 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                         child: TextFormField(
                           controller: _brandController,
                           decoration: const InputDecoration(
-                            labelText: "Brand Name *",
-                            hintText: "e.g. Zithromax 500",
-                          ),
+                              labelText: "Brand Name *",
+                              hintText: "e.g. Zithromax 500"),
                           validator: (v) =>
                               v == null || v.trim().isEmpty ? "Required" : null,
                         ),
@@ -110,9 +125,8 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                         child: TextFormField(
                           controller: _genericController,
                           decoration: const InputDecoration(
-                            labelText: "Generic Chemical Name *",
-                            hintText: "e.g. Azithromycin",
-                          ),
+                              labelText: "Generic Chemical *",
+                              hintText: "e.g. Azithromycin"),
                           validator: (v) =>
                               v == null || v.trim().isEmpty ? "Required" : null,
                         ),
@@ -121,15 +135,14 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                   ),
                   const SizedBox(height: 14),
 
-                  // Category (flex: 3) & Numbers (flex: 2 each) with isExpanded: true
+                  // Category & Batch Number
                   Row(
                     children: [
                       Expanded(
                         flex: 3,
                         child: DropdownButtonFormField<String>(
                           value: _category,
-                          isExpanded:
-                              true, // <-- Prevents horizontal text overflow
+                          isExpanded: true,
                           decoration:
                               const InputDecoration(labelText: "Category"),
                           items: [
@@ -143,11 +156,9 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                           ]
                               .map((c) => DropdownMenuItem(
                                     value: c,
-                                    child: Text(
-                                      c,
-                                      style: const TextStyle(fontSize: 13),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                                    child: Text(c,
+                                        style: const TextStyle(fontSize: 13),
+                                        overflow: TextOverflow.ellipsis),
                                   ))
                               .toList(),
                           onChanged: (v) => setState(() => _category = v!),
@@ -157,21 +168,54 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                       Expanded(
                         flex: 2,
                         child: TextFormField(
+                          controller: _batchController,
+                          decoration: const InputDecoration(
+                              labelText: "Initial Batch No *"),
+                          validator: (v) =>
+                              v == null || v.trim().isEmpty ? "Required" : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Quantity, Cost Price, Selling Price & Expiry
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
                           controller: _stockController,
                           keyboardType: TextInputType.number,
                           decoration:
-                              const InputDecoration(labelText: "Initial Stock"),
+                              const InputDecoration(labelText: "Units Inward"),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
-                        flex: 2,
                         child: TextFormField(
-                          controller: _priceController,
+                          controller: _costPriceController,
                           keyboardType: const TextInputType.numberWithOptions(
                               decimal: true),
-                          decoration:
-                              const InputDecoration(labelText: "Price (\$)"),
+                          decoration: const InputDecoration(
+                              labelText: "Cost Price (\$)"),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _sellingPriceController,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                              labelText: "Selling Price (\$)"),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _expiryController,
+                          decoration: const InputDecoration(
+                              labelText: "Expiry (YYYY-MM-DD)"),
                         ),
                       ),
                     ],
@@ -182,10 +226,9 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                   const Text(
                     "Semantic Search Symptoms (Controlled Vocabulary)",
                     style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textMuted,
-                    ),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textMuted),
                   ),
                   const SizedBox(height: 6),
                   SymptomChipPicker(
@@ -212,7 +255,7 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                       const SizedBox(width: 10),
                       ElevatedButton(
                         onPressed: _handleSave,
-                        child: const Text("Save to Inventory"),
+                        child: const Text("Save Medicine & Batch"),
                       ),
                     ],
                   ),

@@ -206,6 +206,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
       // 5. Persistent SQLite Save:
       // Writes to 'visits' table (saving clinicalData as JSON)
       // and transactionally updates 'medicines' stock in SQLite
+      // 1. Save visit record
       await ref.read(visitRepositoryProvider).saveVisit(
             visitId: visitRef,
             patientId: widget.patient.id,
@@ -213,6 +214,19 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
             clinicalData: clinicalData,
             prescriptions: presItems,
           );
+
+      // 2. Perform FEFO stock deduction per prescribed item
+      final medRepo = ref.read(medicineRepositoryProvider);
+      for (var r in _rows) {
+        if (r.selectedMedicine != null) {
+          final totalDose = (int.tryParse(r.durationController.text) ?? 5) * 2;
+          await medRepo.deductStockFEFO(
+            medicineId: r.selectedMedicine!.id,
+            quantityToDeduct: totalDose,
+            visitId: visitRef,
+          );
+        }
+      }
 
       // 6. Refresh the in-memory medicine stock from SQLite
       await ref.read(medicineRepositoryProvider).loadFromDatabase();
@@ -468,7 +482,9 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                                         child: Center(
                                           widthFactor: 1,
                                           child: _buildStockBadge(
-                                              row.selectedMedicine!.stockQty),
+                                              row.selectedMedicine!.totalStock,
+                                              row.selectedMedicine!
+                                                  .activeSellingPrice),
                                         ),
                                       )
                                     : null,
@@ -541,8 +557,9 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                                             ),
                                           ],
                                         ),
-                                        trailing:
-                                            _buildStockBadge(med.stockQty),
+                                        trailing: _buildStockBadge(
+                                            med.totalStock,
+                                            med.activeSellingPrice),
                                         onTap: () => onSelected(med),
                                       );
                                     },
@@ -695,7 +712,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
     );
   }
 
-  Widget _buildStockBadge(int stock) {
+  Widget _buildStockBadge(int stock, double price) {
     final isLow = stock <= 20;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -704,7 +721,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
-        "$stock in stock",
+        "$stock in stock • \$${price.toStringAsFixed(2)}",
         style: TextStyle(
           color: isLow ? AppColors.warning : AppColors.success,
           fontSize: 10,

@@ -4,12 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../../../core/database/database_service.dart';
 import '../models/medicine.dart';
+import '../models/medicine_batch.dart';
 
 final medicineRepositoryProvider =
     ChangeNotifierProvider<MedicineRepository>((ref) {
   final dbService = ref.watch(databaseServiceProvider);
   final repo = MedicineRepository(dbService);
-  repo.loadFromDatabase(); // Initial load
+  repo.loadFromDatabase();
   return repo;
 });
 
@@ -25,16 +26,42 @@ class MedicineRepository extends ChangeNotifier {
   List<String> get masterSymptoms => List.unmodifiable(_masterSymptoms);
   bool get isLoading => _isLoading;
 
-  /// Load medicines and master symptoms from SQLite
+  /// Loads medicines with computed inventory metrics from live batches
   Future<void> loadFromDatabase() async {
     _isLoading = true;
     notifyListeners();
 
     final db = await _dbService.database;
 
-    // 1. Fetch medicines
-    final List<Map<String, dynamic>> medRows =
-        await db.query('medicines', orderBy: 'id DESC');
+    // 1. Query medicines aggregated with batch inventory
+    final List<Map<String, dynamic>> medRows = await db.rawQuery('''
+      SELECT 
+        m.id, 
+        m.brand_name, 
+        m.generic_name, 
+        m.category, 
+        m.symptoms_json,
+        COALESCE(SUM(b.quantity_remaining), 0) AS total_stock,
+        (
+          SELECT b2.selling_price 
+          FROM medicine_batches b2 
+          WHERE b2.medicine_id = m.id AND b2.quantity_remaining > 0
+          ORDER BY b2.expiry_date ASC, b2.id ASC 
+          LIMIT 1
+        ) AS active_selling_price,
+        (
+          SELECT b3.expiry_date 
+          FROM medicine_batches b3 
+          WHERE b3.medicine_id = m.id AND b3.quantity_remaining > 0
+          ORDER BY b3.expiry_date ASC, b3.id ASC 
+          LIMIT 1
+        ) AS earliest_expiry
+      FROM medicines m
+      LEFT JOIN medicine_batches b ON m.id = b.medicine_id AND b.quantity_remaining > 0
+      GROUP BY m.id
+      ORDER BY m.id DESC;
+    ''');
+
     _medicines = medRows.map((row) {
       final symptomsList =
           List<String>.from(jsonDecode(row['symptoms_json'] as String));
@@ -43,9 +70,11 @@ class MedicineRepository extends ChangeNotifier {
         brandName: row['brand_name'] as String,
         genericName: row['generic_name'] as String,
         category: row['category'] as String,
-        stockQty: row['stock_qty'] as int,
-        unitPrice: (row['unit_price'] as num).toDouble(),
         symptoms: symptomsList,
+        totalStock: (row['total_stock'] as num?)?.toInt() ?? 0,
+        activeSellingPrice:
+            (row['active_selling_price'] as num?)?.toDouble() ?? 0.0,
+        earliestExpiry: row['earliest_expiry'] as String?,
       );
     }).toList();
 
@@ -58,7 +87,7 @@ class MedicineRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Semantic Search (simulated vector match across Brand, Generic, and Symptoms)
+  /// Semantic search matching Brand, Generic, or Symptoms
   Future<List<Medicine>> semanticSearch(String query) async {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return [];
@@ -72,68 +101,193 @@ class MedicineRepository extends ChangeNotifier {
     }).toList();
   }
 
-  /// Persistent stock deduction in SQLite
-  Future<void> deductStock(int medicineId, int quantity) async {
+  /// Fetch all historical batches for a specific medicine (Audit view)
+  Future<List<MedicineBatch>> getBatchesForMedicine(int medicineId) async {
     final db = await _dbService.database;
-    await db.rawUpdate('''
-      UPDATE medicines 
-      SET stock_qty = MAX(0, stock_qty - ?)
-      WHERE id = ?;
-    ''', [quantity, medicineId]);
-
-    // Update in-memory cache
-    final med = _medicines.firstWhere((m) => m.id == medicineId,
-        orElse: () => throw Exception('Not found'));
-    med.stockQty = (med.stockQty - quantity).clamp(0, 999999);
-    notifyListeners();
+    final List<Map<String, dynamic>> rows = await db.query(
+      'medicine_batches',
+      where: 'medicine_id = ?',
+      whereArgs: [medicineId],
+      orderBy: 'received_date DESC, id DESC',
+    );
+    return rows.map(MedicineBatch.fromRow).toList();
   }
 
-  /// Persistent stock replenishment in SQLite
-  Future<void> addStock(int medicineId, int delta) async {
+  /// Receive New Inward Batch with audit transaction
+  Future<void> receiveNewBatch({
+    required int medicineId,
+    required String batchNumber,
+    required int quantity,
+    required double costPrice,
+    required double sellingPrice,
+    required String expiryDate,
+  }) async {
     final db = await _dbService.database;
-    await db.rawUpdate('''
-      UPDATE medicines 
-      SET stock_qty = stock_qty + ?
-      WHERE id = ?;
-    ''', [delta, medicineId]);
+    final now = DateTime.now().toIso8601String();
 
-    // Update in-memory cache
-    final med = _medicines.firstWhere((m) => m.id == medicineId);
-    med.stockQty += delta;
-    notifyListeners();
+    await db.transaction((txn) async {
+      // 1. Insert into medicine_batches
+      final batchId = await txn.insert('medicine_batches', {
+        'medicine_id': medicineId,
+        'batch_number': batchNumber.trim().toUpperCase(),
+        'quantity_received': quantity,
+        'quantity_remaining': quantity,
+        'cost_price': costPrice,
+        'selling_price': sellingPrice,
+        'expiry_date': expiryDate,
+        'received_date': now,
+      });
+
+      // 2. Record immutable audit transaction
+      await txn.insert('stock_transactions', {
+        'medicine_id': medicineId,
+        'batch_id': batchId,
+        'transaction_type': 'INWARD',
+        'quantity': quantity,
+        'unit_price': costPrice,
+        'reference_id': 'BATCH_RECEIVE',
+        'timestamp': now,
+      });
+    });
+
+    await loadFromDatabase();
   }
 
-  /// Insert new medicine and register any new symptoms into master catalog
+  /// FEFO (First Expiry, First Out) Dispensing:
+  /// Automatically dispenses from the earliest expiring batch first.
+  Future<void> deductStockFEFO({
+    required int medicineId,
+    required int quantityToDeduct,
+    required String visitId,
+  }) async {
+    final db = await _dbService.database;
+    final now = DateTime.now().toIso8601String();
+
+    await db.transaction((txn) async {
+      // 1. Fetch active batches sorted by Expiry Date ASC (FEFO)
+      final List<Map<String, dynamic>> activeBatches = await txn.rawQuery('''
+        SELECT * FROM medicine_batches 
+        WHERE medicine_id = ? AND quantity_remaining > 0
+        ORDER BY expiry_date ASC, id ASC;
+      ''', [medicineId]);
+
+      int remainingDeduction = quantityToDeduct;
+
+      for (var batchRow in activeBatches) {
+        if (remainingDeduction <= 0) break;
+
+        final batchId = batchRow['id'] as int;
+        final currentRemaining = batchRow['quantity_remaining'] as int;
+        final sellingPrice = (batchRow['selling_price'] as num).toDouble();
+
+        if (currentRemaining >= remainingDeduction) {
+          // This batch can fulfill the rest of the requirement
+          await txn.rawUpdate('''
+            UPDATE medicine_batches 
+            SET quantity_remaining = quantity_remaining - ? 
+            WHERE id = ?;
+          ''', [remainingDeduction, batchId]);
+
+          await txn.insert('stock_transactions', {
+            'medicine_id': medicineId,
+            'batch_id': batchId,
+            'transaction_type': 'DISPENSED',
+            'quantity': -remainingDeduction,
+            'unit_price': sellingPrice,
+            'reference_id': visitId,
+            'timestamp': now,
+          });
+
+          remainingDeduction = 0;
+        } else {
+          // Deplete this batch and move to next
+          await txn.rawUpdate('''
+            UPDATE medicine_batches 
+            SET quantity_remaining = 0 
+            WHERE id = ?;
+          ''', [batchId]);
+
+          await txn.insert('stock_transactions', {
+            'medicine_id': medicineId,
+            'batch_id': batchId,
+            'transaction_type': 'DISPENSED',
+            'quantity': -currentRemaining,
+            'unit_price': sellingPrice,
+            'reference_id': visitId,
+            'timestamp': now,
+          });
+
+          remainingDeduction -= currentRemaining;
+        }
+      }
+    });
+
+    await loadFromDatabase();
+  }
+
+  /// Register a new medicine AND create its initial batch transactionally
   Future<void> createMedicine({
     required String brandName,
     required String genericName,
     required String category,
-    required int stockQty,
-    required double unitPrice,
     required List<String> symptoms,
+    String? initialBatchNumber,
+    int? initialQuantity,
+    double? costPrice,
+    double? sellingPrice,
+    String? expiryDate,
   }) async {
     final db = await _dbService.database;
+    final now = DateTime.now().toIso8601String();
 
-    // 1. Insert medicine record
-    final id = await db.insert('medicines', {
-      'brand_name': brandName,
-      'generic_name': genericName,
-      'category': category,
-      'stock_qty': stockQty,
-      'unit_price': unitPrice,
-      'symptoms_json': jsonEncode(symptoms),
+    await db.transaction((txn) async {
+      // 1. Insert into medicines catalog
+      final medId = await txn.insert('medicines', {
+        'brand_name': brandName,
+        'generic_name': genericName,
+        'category': category,
+        'symptoms_json': jsonEncode(symptoms),
+      });
+
+      // 2. Register symptoms into master_symptoms
+      for (var s in symptoms) {
+        await txn.insert(
+          'master_symptoms',
+          {'name': s.toLowerCase().trim()},
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+
+      // 3. If initial batch details were provided, create first batch + audit entry
+      if (initialBatchNumber != null &&
+          initialQuantity != null &&
+          initialQuantity > 0 &&
+          costPrice != null &&
+          sellingPrice != null &&
+          expiryDate != null) {
+        final batchId = await txn.insert('medicine_batches', {
+          'medicine_id': medId,
+          'batch_number': initialBatchNumber.trim().toUpperCase(),
+          'quantity_received': initialQuantity,
+          'quantity_remaining': initialQuantity,
+          'cost_price': costPrice,
+          'selling_price': sellingPrice,
+          'expiry_date': expiryDate,
+          'received_date': now,
+        });
+
+        await txn.insert('stock_transactions', {
+          'medicine_id': medId,
+          'batch_id': batchId,
+          'transaction_type': 'INWARD',
+          'quantity': initialQuantity,
+          'unit_price': costPrice,
+          'reference_id': 'INITIAL_REGISTRATION',
+          'timestamp': now,
+        });
+      }
     });
 
-    // 2. Ensure all symptom tags are registered in master_symptoms (ignoring duplicates)
-    for (var s in symptoms) {
-      await db.insert(
-        'master_symptoms',
-        {'name': s.toLowerCase().trim()},
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
-    }
-
-    // Refresh memory cache
     await loadFromDatabase();
   }
 }
