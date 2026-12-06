@@ -1,6 +1,6 @@
-import 'dart:convert';
+// lib/features/consultation/data/visit_repository.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/database/database_service.dart';
+import '../../../core/network/api_client.dart';
 import '../models/visit_models.dart';
 
 class VisitRecord {
@@ -22,44 +22,39 @@ class VisitRecord {
 }
 
 final visitRepositoryProvider = Provider<VisitRepository>((ref) {
-  final dbService = ref.watch(databaseServiceProvider);
-  return VisitRepository(dbService);
+  final client = ref.watch(apiClientProvider);
+  return VisitRepository(client);
 });
 
 class VisitRepository {
-  final DatabaseService _dbService;
+  final ApiClient _client;
 
-  VisitRepository(this._dbService);
+  VisitRepository(this._client);
 
-  /// Fetch all historical visits for a specific patient
   Future<List<VisitRecord>> getPatientVisits(String patientId) async {
-    final db = await _dbService.database;
-    final List<Map<String, dynamic>> rows = await db.query(
-      'visits',
-      where: 'patient_id = ?',
-      whereArgs: [patientId],
-      orderBy: 'visit_date DESC',
-    );
+    final res = await _client.dio.get('/api/patients/$patientId/visits');
+    final List<dynamic> data = res.data;
 
-    return rows.map((row) {
-      final clinicalMap = jsonDecode(row['clinical_data'] as String) as Map<String, dynamic>;
-      final prescriptionList = jsonDecode(row['prescriptions'] as String) as List<dynamic>;
+    return data.map((row) {
+      final clinicalMap = Map<String, dynamic>.from(row['clinicalData']);
+      final prescriptionList = row['prescriptions'] as List<dynamic>;
 
       return VisitRecord(
         id: row['id'] as String,
-        patientId: row['patient_id'] as String,
-        visitDate: DateTime.parse(row['visit_date'] as String),
-        chiefComplaints: row['chief_complaints'] as String? ?? '',
+        patientId: row['patientId'] as String,
+        visitDate: DateTime.parse(row['visitDate'] as String),
+        chiefComplaints: row['chiefComplaints'] as String? ?? '',
         clinicalData: ClinicalData(
           bp: clinicalMap['bp'] ?? '',
           pulse: clinicalMap['pulse'] ?? '',
           temperature: clinicalMap['temperature'] ?? '',
           weight: clinicalMap['weight'] ?? '',
           spo2: clinicalMap['spo2'] ?? '',
-          customNotes: Map<String, String>.from(clinicalMap['customNotes'] ?? {}),
+          customNotes:
+              Map<String, String>.from(clinicalMap['customNotes'] ?? {}),
         ),
         prescriptions: prescriptionList.map((p) {
-          final pMap = p as Map<String, dynamic>;
+          final pMap = Map<String, dynamic>.from(p);
           return PrescriptionItem(
             id: pMap['id'] ?? '',
             medicineId: pMap['medicineId'] ?? 0,
@@ -74,6 +69,7 @@ class VisitRepository {
     }).toList();
   }
 
+  /// Saves the visit AND automatically triggers FEFO stock deduction in Python
   Future<void> saveVisit({
     required String visitId,
     required String patientId,
@@ -81,28 +77,15 @@ class VisitRepository {
     required ClinicalData clinicalData,
     required List<PrescriptionItem> prescriptions,
   }) async {
-    final db = await _dbService.database;
-
-    await db.transaction((txn) async {
-      await txn.insert('visits', {
-        'id': visitId,
-        'patient_id': patientId,
-        'visit_date': DateTime.now().toIso8601String(),
-        'chief_complaints': chiefComplaints,
-        'clinical_data': jsonEncode(clinicalData.toJson()),
-        'prescriptions': jsonEncode(prescriptions.map((p) => p.toJson()).toList()),
-      });
-
-      for (var item in prescriptions) {
-        if (item.medicineId > 0) {
-          final totalDose = item.durationDays * 2;
-          await txn.rawUpdate('''
-            UPDATE medicines 
-            SET stock_qty = MAX(0, stock_qty - ?)
-            WHERE id = ?;
-          ''', [totalDose, item.medicineId]);
-        }
-      }
-    });
+    await _client.dio.post(
+      '/api/visits',
+      data: {
+        'visitId': visitId,
+        'patientId': patientId,
+        'chiefComplaints': chiefComplaints,
+        'clinicalData': clinicalData.toJson(),
+        'prescriptions': prescriptions.map((p) => p.toJson()).toList(),
+      },
+    );
   }
 }

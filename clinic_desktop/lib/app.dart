@@ -9,6 +9,7 @@ import 'features/patients/presentation/patient_providers.dart';
 import 'features/patients/presentation/patients_view.dart';
 import 'features/consultation/presentation/consultation_view.dart';
 import 'features/inventory/presentation/inventory_view.dart';
+import 'core/network/server_settings_dialog.dart';
 
 class MainShellLayout extends ConsumerStatefulWidget {
   const MainShellLayout({super.key});
@@ -63,24 +64,54 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                 _buildNavItem(
                     2, FontAwesomeIcons.prescriptionBottleMedical, "Inventory"),
                 const Spacer(),
-                // Database Status at bottom of sidebar
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  margin: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0x0DFFFFFF),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.circle, color: AppColors.success, size: 10),
-                      SizedBox(width: 8),
-                      Text(
-                        "SQLite WAL Persistent",
-                        style: TextStyle(
-                            color: AppColors.textLight, fontSize: 11.5),
-                      ),
-                    ],
+
+                // Interactive Server Connection Button at bottom of sidebar
+                InkWell(
+                  onTap: () {
+                    showDialog(
+                      context: context,
+                      builder: (_) => const ServerSettingsDialog(),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    margin: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0x0DFFFFFF),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0x1AFFFFFF)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.circle, color: AppColors.success, size: 10),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                "Python API Server",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                "Click to configure IP",
+                                style: TextStyle(
+                                  color: AppColors.textLight,
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.settings,
+                            size: 14, color: AppColors.textLight),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -131,8 +162,10 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
               children: [
                 Icon(Icons.circle, size: 10, color: AppColors.success),
                 SizedBox(width: 6),
-                Text("Consultation Active",
-                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                Text(
+                  "Consultation Active",
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
               ],
             ),
           ],
@@ -159,8 +192,10 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                 Icon(Icons.folder_shared_outlined,
                     size: 16, color: AppColors.textMuted),
                 SizedBox(width: 6),
-                Text("Directory View",
-                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                Text(
+                  "Directory View",
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
               ],
             ),
           ],
@@ -187,8 +222,10 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                 Icon(Icons.inventory_2_outlined,
                     size: 16, color: AppColors.textMuted),
                 SizedBox(width: 6),
-                Text("Real-Time Stock Tracking",
-                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                Text(
+                  "Real-Time Stock Tracking",
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
               ],
             ),
           ],
@@ -242,9 +279,11 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
           ),
           child: Row(
             children: [
-              FaIcon(icon,
-                  size: 16,
-                  color: isActive ? Colors.white : AppColors.textLight),
+              FaIcon(
+                icon,
+                size: 16,
+                color: isActive ? Colors.white : AppColors.textLight,
+              ),
               const SizedBox(width: 12),
               Text(
                 label,

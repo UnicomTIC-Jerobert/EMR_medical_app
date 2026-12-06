@@ -203,10 +203,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
       final visitRef =
           "VISIT-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}";
 
-      // 5. Persistent SQLite Save:
-      // Writes to 'visits' table (saving clinicalData as JSON)
-      // and transactionally updates 'medicines' stock in SQLite
-      // 1. Save visit record
+      // 1. Save visit record & trigger atomic FEFO dispensing in Python
       await ref.read(visitRepositoryProvider).saveVisit(
             visitId: visitRef,
             patientId: widget.patient.id,
@@ -215,18 +212,8 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
             prescriptions: presItems,
           );
 
-      // 2. Perform FEFO stock deduction per prescribed item
-      final medRepo = ref.read(medicineRepositoryProvider);
-      for (var r in _rows) {
-        if (r.selectedMedicine != null) {
-          final totalDose = (int.tryParse(r.durationController.text) ?? 5) * 2;
-          await medRepo.deductStockFEFO(
-            medicineId: r.selectedMedicine!.id,
-            quantityToDeduct: totalDose,
-            visitId: visitRef,
-          );
-        }
-      }
+      // 2. Refresh inventory cache
+      await ref.read(medicineRepositoryProvider).loadFromDatabase();
 
       // 6. Refresh the in-memory medicine stock from SQLite
       await ref.read(medicineRepositoryProvider).loadFromDatabase();
