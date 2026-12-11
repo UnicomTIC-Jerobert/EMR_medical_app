@@ -210,8 +210,11 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                           // DOB & Gender
                           Expanded(
                             flex: 2,
-                            child: Text("${patient.dob} (${patient.gender})",
-                                style: const TextStyle(fontSize: 12.5)),
+                            child: Text(
+                                "${patient.age} yrs (${patient.gender}) • ${patient.dob}",
+                                style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500)),
                           ),
                           // Blood Group
                           Expanded(

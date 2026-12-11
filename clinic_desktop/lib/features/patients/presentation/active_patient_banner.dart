@@ -118,9 +118,12 @@ class _ActivePatientBannerState extends ConsumerState<ActivePatientBanner> {
                               fontWeight: FontWeight.w700,
                               color: AppColors.textMain)),
                       const SizedBox(width: 8),
-                      Text("(${patient.gender}, DOB: ${patient.dob})",
+                      Text(
+                          "(${patient.gender}, ${patient.age} yrs • DOB: ${patient.dob})",
                           style: const TextStyle(
-                              fontSize: 12.5, color: AppColors.textMuted)),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textMuted)),
 
                       // 1. Pregnant Red Flag
                       if (_medicalProfile?.isPregnant == true) ...[

@@ -76,7 +76,6 @@ class PatientRepository {
     required String gender,
     String? address,
     String? emergencyContact,
-    String initialBloodGroup = 'Unknown',
   }) async {
     final response = await _client.dio.post(
       '/api/patients',
@@ -87,7 +86,6 @@ class PatientRepository {
         'gender': gender,
         'address': address,
         'emergency_contact': emergencyContact,
-        'initial_blood_group': initialBloodGroup,
       },
     );
 

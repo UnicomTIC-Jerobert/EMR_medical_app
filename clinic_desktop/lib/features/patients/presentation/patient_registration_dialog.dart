@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/patient_repository.dart';
 import 'patient_providers.dart';
@@ -24,7 +25,7 @@ class _PatientRegistrationDialogState
   final _emergencyController = TextEditingController();
 
   String _gender = 'Male';
-  String _initialBloodGroup = 'Unknown';
+  int? _calculatedAge;
   bool _isSaving = false;
 
   @override
@@ -35,6 +36,35 @@ class _PatientRegistrationDialogState
     _addressController.dispose();
     _emergencyController.dispose();
     super.dispose();
+  }
+
+  void _calculateAgeFromDob(String text) {
+    try {
+      final birth = DateTime.parse(text.trim());
+      final now = DateTime.now();
+      int a = now.year - birth.year;
+      if (now.month < birth.month ||
+          (now.month == birth.month && now.day < birth.day)) {
+        a--;
+      }
+      setState(() => _calculatedAge = a >= 0 ? a : 0);
+    } catch (_) {
+      setState(() => _calculatedAge = null);
+    }
+  }
+
+  Future<void> _pickDob() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.now().subtract(const Duration(days: 365 * 25)),
+      firstDate: DateTime(1920),
+      lastDate: DateTime.now(),
+    );
+    if (picked != null) {
+      final formatted = DateFormat('yyyy-MM-dd').format(picked);
+      _dobController.text = formatted;
+      _calculateAgeFromDob(formatted);
+    }
   }
 
   Future<void> _handleSave() async {
@@ -51,7 +81,6 @@ class _PatientRegistrationDialogState
                 gender: _gender,
                 address: _addressController.text.trim(),
                 emergencyContact: _emergencyController.text.trim(),
-                initialBloodGroup: _initialBloodGroup,
               );
 
       ref.read(activePatientProvider.notifier).state = newPatient;
@@ -93,17 +122,22 @@ class _PatientRegistrationDialogState
                         FaIcon(FontAwesomeIcons.userPlus,
                             size: 16, color: AppColors.primary),
                         SizedBox(width: 10),
-                        Text("Register New Patient (Administrative)",
-                            style: TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w700)),
+                        Text(
+                          "Register New Patient (Administrative)",
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
                       ],
                     ),
                     IconButton(
-                        icon: const Icon(Icons.close, size: 20),
-                        onPressed: () => Navigator.of(context).pop()),
+                      icon: const Icon(Icons.close, size: 20),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
                   ],
                 ),
                 const Divider(height: 24, color: AppColors.border),
+
+                // Full Name
                 TextFormField(
                   controller: _nameController,
                   decoration: const InputDecoration(
@@ -112,6 +146,8 @@ class _PatientRegistrationDialogState
                       v == null || v.trim().isEmpty ? "Required" : null,
                 ),
                 const SizedBox(height: 14),
+
+                // Mobile & Date of Birth
                 Row(
                   children: [
                     Expanded(
@@ -129,9 +165,16 @@ class _PatientRegistrationDialogState
                     Expanded(
                       child: TextFormField(
                         controller: _dobController,
-                        decoration: const InputDecoration(
-                            labelText: "Date of Birth *",
-                            hintText: "YYYY-MM-DD"),
+                        onChanged: _calculateAgeFromDob,
+                        decoration: InputDecoration(
+                          labelText: "Date of Birth *",
+                          hintText: "YYYY-MM-DD",
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.calendar_month,
+                                size: 18, color: AppColors.primary),
+                            onPressed: _pickDob,
+                          ),
+                        ),
                         validator: (v) =>
                             v == null || v.trim().isEmpty ? "Required" : null,
                       ),
@@ -139,6 +182,8 @@ class _PatientRegistrationDialogState
                   ],
                 ),
                 const SizedBox(height: 14),
+
+                // Gender & Live Calculated Age
                 Row(
                   children: [
                     Expanded(
@@ -154,43 +199,55 @@ class _PatientRegistrationDialogState
                     ),
                     const SizedBox(width: 14),
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: _initialBloodGroup,
-                        decoration: const InputDecoration(
-                            labelText: "Initial Blood Group"),
-                        items: [
-                          'Unknown',
-                          'O+',
-                          'O-',
-                          'A+',
-                          'A-',
-                          'B+',
-                          'B-',
-                          'AB+',
-                          'AB-'
-                        ]
-                            .map((b) =>
-                                DropdownMenuItem(value: b, child: Text(b)))
-                            .toList(),
-                        onChanged: (v) =>
-                            setState(() => _initialBloodGroup = v!),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text("Calculated Age:",
+                                style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppColors.textMuted)),
+                            Text(
+                              _calculatedAge != null
+                                  ? "$_calculatedAge years"
+                                  : "—",
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: _calculatedAge != null
+                                    ? AppColors.primary
+                                    : AppColors.textLight,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 14),
+
                 TextFormField(
                   controller: _emergencyController,
                   decoration: const InputDecoration(
                       labelText: "Emergency Contact", hintText: "Name & Phone"),
                 ),
                 const SizedBox(height: 14),
+
                 TextFormField(
                   controller: _addressController,
                   decoration: const InputDecoration(
                       labelText: "Address", hintText: "Street, City"),
                 ),
                 const SizedBox(height: 24),
+
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [

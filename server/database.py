@@ -35,7 +35,6 @@ def init_db():
             CREATE TABLE IF NOT EXISTS patient_medical_profiles (
                 patient_id TEXT PRIMARY KEY,
                 blood_group TEXT DEFAULT 'Unknown',
-                is_pregnant INTEGER DEFAULT 0,
                 allergies_json TEXT NOT NULL,
                 chronic_conditions_json TEXT NOT NULL,
                 maintenance_meds_json TEXT NOT NULL,
@@ -54,18 +53,41 @@ def init_db():
             );
         """)
 
-        # 4. Medicines Catalog
+        # 4. NEW: Master Categories Catalog (Editable & Seeded with 7 entries)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS master_categories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT UNIQUE NOT NULL
+            );
+        """)
+
+        # 5. NEW: Master Packaging / Units Catalog (Pills, Bottles, Boxes, etc.)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS master_units (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT UNIQUE NOT NULL
+            );
+        """)
+
+        # 6. Medicines Catalog (with unit_type)
         conn.execute("""
             CREATE TABLE IF NOT EXISTS medicines (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 brand_name TEXT NOT NULL,
                 generic_name TEXT NOT NULL,
                 category TEXT NOT NULL,
+                unit_type TEXT NOT NULL DEFAULT 'Tablets',
                 symptoms_json TEXT NOT NULL
             );
         """)
 
-        # 5. Medicine Batches (Lots & Expiry)
+        # Ensure unit_type column exists if table was already created earlier
+        try:
+            conn.execute("ALTER TABLE medicines ADD COLUMN unit_type TEXT NOT NULL DEFAULT 'Tablets';")
+        except sqlite3.OperationalError:
+            pass  # Already exists
+
+        # 7. Medicine Batches
         conn.execute("""
             CREATE TABLE IF NOT EXISTS medicine_batches (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,13 +103,13 @@ def init_db():
             );
         """)
 
-        # 6. Stock Transactions Ledger (Audit Trail)
+        # 8. Stock Transactions Ledger
         conn.execute("""
             CREATE TABLE IF NOT EXISTS stock_transactions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 medicine_id INTEGER NOT NULL,
                 batch_id INTEGER NOT NULL,
-                transaction_type TEXT NOT NULL, -- 'INWARD' or 'DISPENSED'
+                transaction_type TEXT NOT NULL,
                 quantity INTEGER NOT NULL,
                 unit_price REAL NOT NULL,
                 reference_id TEXT,
@@ -97,7 +119,7 @@ def init_db():
             );
         """)
 
-        # 7. Consultation Visits
+        # 9. Consultation Visits
         conn.execute("""
             CREATE TABLE IF NOT EXISTS visits (
                 id TEXT PRIMARY KEY,
@@ -115,82 +137,92 @@ def init_db():
 
 def _seed_initial_data(conn: sqlite3.Connection):
     cursor = conn.cursor()
+
+    # Seed the 7 Initial Categories
+    initial_categories = [
+        'Antibiotic',
+        'Antipyretic / Analgesic',
+        'Antacid / PPI',
+        'Antihistamine',
+        'Antihypertensive',
+        'Antidiabetic',
+        'Vitamin / Supplement'
+    ]
+    for cat in initial_categories:
+        cursor.execute("INSERT OR IGNORE INTO master_categories (name) VALUES (?)", (cat,))
+
+    # Seed Standard Packaging / Units
+    initial_units = [
+        'Tablets',
+        'Capsules',
+        'Bottles',
+        'Boxes',
+        'Vials',
+        'Ampoules',
+        'Tubes',
+        'Sachets'
+    ]
+    for unit in initial_units:
+        cursor.execute("INSERT OR IGNORE INTO master_units (name) VALUES (?)", (unit,))
+
+    # Seed Symptoms
     cursor.execute("SELECT COUNT(*) FROM master_symptoms")
-    if cursor.fetchone()[0] > 0:
-        return # Already seeded
+    if cursor.fetchone()[0] == 0:
+        symptoms = [
+            'fever', 'headache', 'body pain', 'bacterial infection', 'throat infection',
+            'sinusitis', 'cough', 'acidity', 'gerd', 'heartburn', 'stomach burning',
+            'allergy', 'sneezing', 'runny nose', 'itching', 'chest infection',
+            'bronchitis', 'asthma', 'hypertension', 'diabetes'
+        ]
+        for s in symptoms:
+            cursor.execute("INSERT OR IGNORE INTO master_symptoms (name) VALUES (?)", (s,))
 
-    now = datetime.now().isoformat()
-
-    # 1. Seed Symptoms
-    symptoms = [
-        'fever', 'headache', 'body pain', 'bacterial infection', 'throat infection',
-        'sinusitis', 'cough', 'acidity', 'gerd', 'heartburn', 'stomach burning',
-        'allergy', 'sneezing', 'runny nose', 'itching', 'chest infection',
-        'bronchitis', 'asthma', 'hypertension', 'diabetes'
-    ]
-    for s in symptoms:
-        cursor.execute("INSERT OR IGNORE INTO master_symptoms (name) VALUES (?)", (s,))
-
-    # 2. Seed Sample Patients
-    cursor.execute("""
-        INSERT INTO patients (id, full_name, mobile, dob, gender, address, emergency_contact, created_at)
-        VALUES ('P-1001', 'Robert Chen', '9876543210', '1985-06-14', 'Male', '42 Elm Street', 'Linda (+1 555-0192)', ?)
-    """, (now,))
-
-    cursor.execute("""
-        INSERT INTO patients (id, full_name, mobile, dob, gender, address, emergency_contact, created_at)
-        VALUES ('P-1002', 'Sarah Jenkins', '9845123456', '1992-11-23', 'Female', '109 Baker Ave', 'Mark (+1 555-0144)', ?)
-    """, (now,))
-
-    # 3. Seed Medical Profiles
-    cursor.execute("""
-        INSERT INTO patient_medical_profiles (patient_id, blood_group, is_pregnant, allergies_json, chronic_conditions_json, maintenance_meds_json, surgeries_json, implants, updated_at)
-        VALUES ('P-1001', 'O+', 0, ?, ?, ?, ?, 'None', ?)
-    """, (
-        json.dumps([{'allergen': 'Penicillin', 'severity': 'HIGH', 'reaction': 'Anaphylaxis'}]),
-        json.dumps(['Hypertension']),
-        json.dumps(['Amlodipine 5mg']),
-        json.dumps(['Appendectomy (2018)']),
-        now
-    ))
-
-    cursor.execute("""
-        INSERT INTO patient_medical_profiles (patient_id, blood_group, is_pregnant, allergies_json, chronic_conditions_json, maintenance_meds_json, surgeries_json, implants, updated_at)
-        VALUES ('P-1002', 'A+', 1, ?, ?, ?, ?, 'None', ?)
-    """, (
-        json.dumps([{'allergen': 'Sulfa', 'severity': 'MODERATE', 'reaction': 'Hives'}]),
-        json.dumps(['Bronchial Asthma']),
-        json.dumps(['Salbutamol Inhaler']),
-        json.dumps([]),
-        now
-    ))
-
-    # 4. Seed Medicines & Batches
-    sample_meds = [
-        ('Dolo 650', 'Paracetamol', 'Antipyretic / Analgesic', ['fever', 'headache', 'body pain'], 'LOT-DL-982', 200, 1.5, 2.5, 540),
-        ('Augmentin 625 Duo', 'Amoxicillin + Clavulanic Acid', 'Antibiotic', ['bacterial infection', 'throat infection'], 'LOT-AUG-401', 45, 12.0, 18.0, 300),
-        ('Pan 40', 'Pantoprazole', 'Antacid / PPI', ['acidity', 'gerd', 'heartburn'], 'LOT-PAN-112', 150, 5.0, 8.5, 420),
-        ('Allegra 120mg', 'Fexofenadine', 'Antihistamine', ['allergy', 'sneezing', 'runny nose'], 'LOT-ALG-773', 80, 8.0, 12.0, 360),
-    ]
-
-    for brand, generic, cat, syms, batch, qty, cost, sell, exp_days in sample_meds:
-        cursor.execute("""
-            INSERT INTO medicines (brand_name, generic_name, category, symptoms_json)
-            VALUES (?, ?, ?, ?)
-        """, (brand, generic, cat, json.dumps(syms)))
-        med_id = cursor.lastrowid
-
-        exp_date = (datetime.now() + timedelta(days=exp_days)).strftime("%Y-%m-%d")
+    # Seed Sample Patients
+    cursor.execute("SELECT COUNT(*) FROM patients")
+    if cursor.fetchone()[0] == 0:
+        now = datetime.now().isoformat()
 
         cursor.execute("""
-            INSERT INTO medicine_batches (medicine_id, batch_number, quantity_received, quantity_remaining, cost_price, selling_price, expiry_date, received_date)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (med_id, batch, qty, qty, cost, sell, exp_date, now))
-        batch_id = cursor.lastrowid
+            INSERT INTO patients (id, full_name, mobile, dob, gender, address, emergency_contact, created_at)
+            VALUES ('P-1001', 'Robert Chen', '9876543210', '1985-06-14', 'Male', '42 Elm Street', 'Linda (+1 555-0192)', ?)
+        """, (now,))
 
         cursor.execute("""
-            INSERT INTO stock_transactions (medicine_id, batch_id, transaction_type, quantity, unit_price, reference_id, timestamp)
-            VALUES (?, ?, 'INWARD', ?, ?, 'INITIAL_SEED', ?)
-        """, (med_id, batch_id, qty, cost, now))
+            INSERT INTO patient_medical_profiles (patient_id, blood_group, allergies_json, chronic_conditions_json, maintenance_meds_json, surgeries_json, implants, updated_at)
+            VALUES ('P-1001', 'O+', ?, ?, ?, ?, 'None', ?)
+        """, (
+            json.dumps([{'allergen': 'Penicillin', 'severity': 'HIGH', 'reaction': 'Anaphylaxis'}]),
+            json.dumps(['Hypertension']),
+            json.dumps(['Amlodipine 5mg']),
+            json.dumps(['Appendectomy (2018)']),
+            now
+        ))
+
+        sample_meds = [
+            ('Dolo 650', 'Paracetamol', 'Antipyretic / Analgesic', 'Tablets', ['fever', 'headache', 'body pain'], 'LOT-DL-982', 200, 1.5, 2.5, 540),
+            ('Augmentin 625 Duo', 'Amoxicillin + Clavulanic Acid', 'Antibiotic', 'Tablets', ['bacterial infection', 'throat infection'], 'LOT-AUG-401', 45, 12.0, 18.0, 300),
+            ('Pan 40', 'Pantoprazole', 'Antacid / PPI', 'Tablets', ['acidity', 'gerd', 'heartburn'], 'LOT-PAN-112', 150, 5.0, 8.5, 420),
+            ('Allegra 120mg', 'Fexofenadine', 'Antihistamine', 'Tablets', ['allergy', 'sneezing', 'runny nose'], 'LOT-ALG-773', 80, 8.0, 12.0, 360),
+        ]
+
+        for brand, generic, cat, unit, syms, batch, qty, cost, sell, exp_days in sample_meds:
+            cursor.execute("""
+                INSERT INTO medicines (brand_name, generic_name, category, unit_type, symptoms_json)
+                VALUES (?, ?, ?, ?, ?)
+            """, (brand, generic, cat, unit, json.dumps(syms)))
+            med_id = cursor.lastrowid
+
+            exp_date = (datetime.now() + timedelta(days=exp_days)).strftime("%Y-%m-%d")
+
+            cursor.execute("""
+                INSERT INTO medicine_batches (medicine_id, batch_number, quantity_received, quantity_remaining, cost_price, selling_price, expiry_date, received_date)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (med_id, batch, qty, qty, cost, sell, exp_date, now))
+            batch_id = cursor.lastrowid
+
+            cursor.execute("""
+                INSERT INTO stock_transactions (medicine_id, batch_id, transaction_type, quantity, unit_price, reference_id, timestamp)
+                VALUES (?, ?, 'INWARD', ?, ?, 'INITIAL_SEED', ?)
+            """, (med_id, batch_id, qty, cost, now))
 
     conn.commit()

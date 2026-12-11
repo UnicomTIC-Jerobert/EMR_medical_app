@@ -1,3 +1,4 @@
+// lib/features/consultation/presentation/patient_history_dialog.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -248,7 +249,7 @@ class _PatientHistoryDialogState extends ConsumerState<PatientHistoryDialog> {
 
                                     const SizedBox(height: 10),
 
-                                    // Medicines Table
+                                    // Prescribed Medicines Table
                                     const Text("Prescribed Medicines:",
                                         style: TextStyle(
                                             fontWeight: FontWeight.w600,
@@ -264,6 +265,13 @@ class _PatientHistoryDialogState extends ConsumerState<PatientHistoryDialog> {
                                       child: Column(
                                         children:
                                             visit.prescriptions.map((med) {
+                                          final isOutside =
+                                              med.medicineId <= 0 ||
+                                                  med.medicineName
+                                                      .contains('(Outside)');
+                                          final displayName = med.medicineName
+                                              .replaceAll(' (Outside)', '');
+
                                           return Padding(
                                             padding: const EdgeInsets.symmetric(
                                                 horizontal: 10, vertical: 6),
@@ -271,11 +279,56 @@ class _PatientHistoryDialogState extends ConsumerState<PatientHistoryDialog> {
                                               children: [
                                                 Expanded(
                                                   flex: 3,
-                                                  child: Text(med.medicineName,
-                                                      style: const TextStyle(
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          fontSize: 12)),
+                                                  child: Row(
+                                                    children: [
+                                                      Flexible(
+                                                        child: Text(
+                                                          displayName,
+                                                          style:
+                                                              const TextStyle(
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  fontSize: 12),
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                        ),
+                                                      ),
+                                                      if (isOutside) ...[
+                                                        const SizedBox(
+                                                            width: 6),
+                                                        Container(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                                  horizontal: 5,
+                                                                  vertical: 1),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: const Color(
+                                                                0xFFF3E8FF),
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        3),
+                                                            border: Border.all(
+                                                                color: const Color(
+                                                                    0xFFE9D5FF)),
+                                                          ),
+                                                          child: const Text(
+                                                            "Outside Rx",
+                                                            style: TextStyle(
+                                                                fontSize: 9,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .bold,
+                                                                color: Color(
+                                                                    0xFF7E22CE)),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ],
+                                                  ),
                                                 ),
                                                 Expanded(
                                                   flex: 2,

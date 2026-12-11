@@ -69,10 +69,11 @@ class VisitRepository {
     }).toList();
   }
 
-  /// Saves the visit AND automatically triggers FEFO stock deduction in Python
+  /// Saves the visit with custom/backdated visitDate & triggers atomic FEFO dispensing in Python
   Future<void> saveVisit({
     required String visitId,
     required String patientId,
+    String? visitDate, // <-- ADDED: visitDate parameter
     required String chiefComplaints,
     required ClinicalData clinicalData,
     required List<PrescriptionItem> prescriptions,
@@ -82,6 +83,7 @@ class VisitRepository {
       data: {
         'visitId': visitId,
         'patientId': patientId,
+        'visitDate': visitDate,
         'chiefComplaints': chiefComplaints,
         'clinicalData': clinicalData.toJson(),
         'prescriptions': prescriptions.map((p) => p.toJson()).toList(),

@@ -1,3 +1,5 @@
+// lib/features/patients/models/patient.dart
+
 class Patient {
   final String id;
   final String fullName;
@@ -18,6 +20,22 @@ class Patient {
     this.emergencyContact,
     required this.createdAt,
   });
+
+  /// Automatically calculates patient age from DOB
+  int get age {
+    try {
+      final birth = DateTime.parse(dob);
+      final today = DateTime.now();
+      int a = today.year - birth.year;
+      if (today.month < birth.month ||
+          (today.month == birth.month && today.day < birth.day)) {
+        a--;
+      }
+      return a >= 0 ? a : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,

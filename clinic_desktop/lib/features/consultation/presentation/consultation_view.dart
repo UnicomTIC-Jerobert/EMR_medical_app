@@ -1,6 +1,8 @@
+// lib/features/consultation/presentation/consultation_view.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../patients/models/patient.dart';
 import '../../inventory/data/medicine_repository.dart';
@@ -9,14 +11,13 @@ import '../models/visit_models.dart';
 import 'prescription_pdf_dialog.dart';
 import '../data/visit_repository.dart';
 
-/// Helper state class to hold controllers for dynamic prescription rows
 class PrescriptionRowState {
   final String id;
   final TextEditingController medicineController;
   final TextEditingController dosageController;
   final TextEditingController durationController;
   final TextEditingController instructionsController;
-  Medicine? selectedMedicine;
+  Medicine? selectedMedicine; // null means Outside Non-Inventory Medicine
   String frequency;
 
   PrescriptionRowState({
@@ -37,7 +38,6 @@ class PrescriptionRowState {
   }
 }
 
-/// Helper class for dynamic NoSQL key-value observation pairs
 class CustomParamState {
   final String id;
   final TextEditingController keyController;
@@ -70,7 +70,8 @@ class ConsultationView extends ConsumerStatefulWidget {
 }
 
 class _ConsultationViewState extends ConsumerState<ConsultationView> {
-  // Fixed Vitals
+  DateTime _consultationDate = DateTime.now(); // Date Selection
+
   final _bpController = TextEditingController(text: '120/80');
   final _pulseController = TextEditingController(text: '72');
   final _tempController = TextEditingController(text: '98.4');
@@ -78,10 +79,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
   final _spo2Controller = TextEditingController(text: '99');
   final _complaintsController = TextEditingController();
 
-  // Dynamic NoSQL Parameters
   final List<CustomParamState> _customParams = [];
-
-  // Dynamic Prescription Rows
   final List<PrescriptionRowState> _rows = [];
 
   bool _isSaving = false;
@@ -89,7 +87,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
   @override
   void initState() {
     super.initState();
-    _addPrescriptionRow(); // Seed with one default row
+    _addPrescriptionRow();
   }
 
   @override
@@ -150,8 +148,19 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
     });
   }
 
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _consultationDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2030),
+    );
+    if (picked != null) {
+      setState(() => _consultationDate = picked);
+    }
+  }
+
   Future<void> _handleFinalize() async {
-    // 1. Validation: Ensure all rows have a medicine specified
     for (var r in _rows) {
       if (r.medicineController.text.trim().isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -168,7 +177,6 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
     setState(() => _isSaving = true);
 
     try {
-      // 2. Compile dynamic NoSQL custom observations into a map
       final Map<String, String> customNotesMap = {};
       for (var param in _customParams) {
         if (param.keyController.text.trim().isNotEmpty) {
@@ -177,7 +185,6 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
         }
       }
 
-      // 3. Construct ClinicalData (Fixed vitals + Dynamic NoSQL JSON map)
       final clinicalData = ClinicalData(
         bp: _bpController.text.trim(),
         pulse: _pulseController.text.trim(),
@@ -187,12 +194,15 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
         customNotes: customNotesMap,
       );
 
-      // 4. Construct Prescription Items list
       final presItems = _rows.map((r) {
+        final isExternal = r.selectedMedicine == null;
+        final cleanName = r.medicineController.text.trim();
         return PrescriptionItem(
           id: r.id,
-          medicineId: r.selectedMedicine?.id ?? 0,
-          medicineName: r.medicineController.text.trim(),
+          medicineId: r.selectedMedicine?.id ?? 0, // 0 for Outside Medicines
+          medicineName: isExternal && !cleanName.contains("(Outside)")
+              ? "$cleanName (Outside)"
+              : cleanName,
           dosage: r.dosageController.text.trim(),
           frequency: r.frequency,
           durationDays: int.tryParse(r.durationController.text) ?? 5,
@@ -203,10 +213,11 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
       final visitRef =
           "VISIT-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}";
 
-      // 1. Save visit record & trigger atomic FEFO dispensing in Python
+      // 1. Save visit record with consultation date & atomic FEFO dispensing
       await ref.read(visitRepositoryProvider).saveVisit(
             visitId: visitRef,
             patientId: widget.patient.id,
+            visitDate: _consultationDate.toIso8601String(),
             chiefComplaints: _complaintsController.text.trim(),
             clinicalData: clinicalData,
             prescriptions: presItems,
@@ -215,10 +226,6 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
       // 2. Refresh inventory cache
       await ref.read(medicineRepositoryProvider).loadFromDatabase();
 
-      // 6. Refresh the in-memory medicine stock from SQLite
-      await ref.read(medicineRepositoryProvider).loadFromDatabase();
-
-      // 7. Show Native PDF Preview & Direct Print Dialog
       if (mounted) {
         await showDialog(
           context: context,
@@ -232,7 +239,6 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
           ),
         );
 
-        // 8. Clear consultation session after dialog closes
         widget.onFinalized();
       }
     } catch (e) {
@@ -245,19 +251,64 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
         );
       }
     } finally {
-      if (mounted) {
-        setState(() => _isSaving = false);
-      }
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final formattedDate =
+        DateFormat('EEEE, dd MMMM yyyy').format(_consultationDate);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // ==========================================
-        // 1. VITALS & DYNAMIC OBSERVATIONS (NoSQL)
+        // 1. CONSULTATION DATE SELECTION BAR
+        // ==========================================
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          margin: const EdgeInsets.only(bottom: 20),
+          decoration: BoxDecoration(
+            color: AppColors.bgSurface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const FaIcon(FontAwesomeIcons.calendarDay,
+                      size: 15, color: AppColors.primary),
+                  const SizedBox(width: 10),
+                  const Text("Consultation Date: ",
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  Text(formattedDate,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: AppColors.primary)),
+                ],
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.edit_calendar, size: 16),
+                label: const Text("Change Date"),
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  textStyle: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                onPressed: _pickDate,
+              ),
+            ],
+          ),
+        ),
+
+        // ==========================================
+        // 2. VITALS & DYNAMIC OBSERVATIONS (NoSQL)
         // ==========================================
         _buildCard(
           title: "Vitals & Dynamic Clinical Observations (NoSQL)",
@@ -275,7 +326,6 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Fixed Vitals Grid
               Row(
                 children: [
                   Expanded(
@@ -299,8 +349,6 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                           _buildVitalInput("SpO2 (%)", _spo2Controller, "99")),
                 ],
               ),
-
-              // Dynamic NoSQL Key-Values
               if (_customParams.isNotEmpty) ...[
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12.0),
@@ -348,10 +396,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                   );
                 }),
               ],
-
               const SizedBox(height: 14),
-
-              // Complaints
               TextField(
                 controller: _complaintsController,
                 maxLines: 2,
@@ -368,10 +413,11 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
         const SizedBox(height: 20),
 
         // ==========================================
-        // 2. DYNAMIC PRESCRIPTION TABLE
+        // 3. DYNAMIC PRESCRIPTION TABLE (Supports Outside Medicines)
         // ==========================================
         _buildCard(
-          title: "Prescription Items (Dynamic Table with Semantic Search)",
+          title:
+              "Prescription Items (In-Clinic Stock & Outside Non-Inventory Medicines)",
           icon: FontAwesomeIcons.pills,
           iconColor: AppColors.primary,
           trailing: ElevatedButton.icon(
@@ -385,7 +431,6 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
           ),
           child: Column(
             children: [
-              // Table Header
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -397,7 +442,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                   children: [
                     Expanded(
                         flex: 4,
-                        child: Text("Medicine Name (Symptom / Generic)",
+                        child: Text("Medicine Name (Type or Select)",
                             style: _headerStyle)),
                     SizedBox(width: 8),
                     Expanded(
@@ -417,10 +462,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                   ],
                 ),
               ),
-
               const SizedBox(height: 8),
-
-              // Table Dynamic Rows
               ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -428,10 +470,13 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                 separatorBuilder: (_, __) => const SizedBox(height: 6),
                 itemBuilder: (context, index) {
                   final row = _rows[index];
+                  final isOutside = row.selectedMedicine == null &&
+                      row.medicineController.text.trim().isNotEmpty;
+
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 1. Medicine Semantic Autocomplete
+                      // 1. Medicine Autocomplete (Supports Outside Typing)
                       Expanded(
                         flex: 4,
                         child: Autocomplete<Medicine>(
@@ -448,20 +493,27 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                             setState(() {});
                           },
                           fieldViewBuilder: (ctx, ctrl, fNode, _) {
-                            // Bind controller
                             if (row.medicineController.text.isNotEmpty &&
                                 ctrl.text.isEmpty) {
                               ctrl.text = row.medicineController.text;
                             }
                             ctrl.addListener(() {
+                              if (row.selectedMedicine != null &&
+                                  ctrl.text.trim() !=
+                                      row.selectedMedicine!.brandName) {
+                                row.selectedMedicine =
+                                    null; // Unbind from inventory if doctor edits text
+                              }
                               row.medicineController.text = ctrl.text;
+                              setState(() {});
                             });
 
                             return TextField(
                               controller: ctrl,
                               focusNode: fNode,
                               decoration: InputDecoration(
-                                hintText: "Search symptoms, generic...",
+                                hintText:
+                                    "Search stock or type outside medicine...",
                                 suffixIcon: row.selectedMedicine != null
                                     ? Padding(
                                         padding:
@@ -469,12 +521,23 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                                         child: Center(
                                           widthFactor: 1,
                                           child: _buildStockBadge(
-                                              row.selectedMedicine!.totalStock,
-                                              row.selectedMedicine!
-                                                  .activeSellingPrice),
+                                            row.selectedMedicine!.totalStock,
+                                            row.selectedMedicine!
+                                                .activeSellingPrice,
+                                            row.selectedMedicine!.unitType,
+                                          ),
                                         ),
                                       )
-                                    : null,
+                                    : (isOutside
+                                        ? Padding(
+                                            padding: const EdgeInsets.only(
+                                                right: 8.0),
+                                            child: Center(
+                                              widthFactor: 1,
+                                              child: _buildOutsideBadge(),
+                                            ),
+                                          )
+                                        : null),
                               ),
                             );
                           },
@@ -506,47 +569,15 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                                             style: const TextStyle(
                                                 fontWeight: FontWeight.w700,
                                                 fontSize: 13)),
-                                        subtitle: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                                "${med.genericName} • ${med.category}",
-                                                style: const TextStyle(
-                                                    fontSize: 11,
-                                                    color:
-                                                        AppColors.textMuted)),
-                                            Wrap(
-                                              spacing: 4,
-                                              children: med.symptoms
-                                                  .take(3)
-                                                  .map((s) => Container(
-                                                        padding:
-                                                            const EdgeInsets
-                                                                .symmetric(
-                                                                horizontal: 4,
-                                                                vertical: 1),
-                                                        decoration:
-                                                            BoxDecoration(
-                                                          color: const Color(
-                                                              0xFFF1F5F9),
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(3),
-                                                        ),
-                                                        child: Text(s,
-                                                            style: const TextStyle(
-                                                                fontSize: 9.5,
-                                                                color: Color(
-                                                                    0xFF475569))),
-                                                      ))
-                                                  .toList(),
-                                            ),
-                                          ],
-                                        ),
+                                        subtitle: Text(
+                                            "${med.genericName} • ${med.category}",
+                                            style: const TextStyle(
+                                                fontSize: 11,
+                                                color: AppColors.textMuted)),
                                         trailing: _buildStockBadge(
                                             med.totalStock,
-                                            med.activeSellingPrice),
+                                            med.activeSellingPrice,
+                                            med.unitType),
                                         onTap: () => onSelected(med),
                                       );
                                     },
@@ -636,9 +667,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
 
         const SizedBox(height: 20),
 
-        // ==========================================
-        // 3. ACTION BAR
-        // ==========================================
+        // Action Bar
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -662,7 +691,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                         child: CircularProgressIndicator(
                             strokeWidth: 2, color: Colors.white))
                     : const FaIcon(FontAwesomeIcons.check, size: 13),
-                label: const Text("Finalize Consultation & Update Stock"),
+                label: const Text("Finalize Consultation & Print"),
                 style: ElevatedButton.styleFrom(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
@@ -699,7 +728,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
     );
   }
 
-  Widget _buildStockBadge(int stock, double price) {
+  Widget _buildStockBadge(int stock, double price, String unit) {
     final isLow = stock <= 20;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -708,12 +737,39 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
-        "$stock in stock • \$${price.toStringAsFixed(2)}",
+        "$stock $unit • \$${price.toStringAsFixed(2)}",
         style: TextStyle(
           color: isLow ? AppColors.warning : AppColors.success,
           fontSize: 10,
           fontWeight: FontWeight.w700,
         ),
+      ),
+    );
+  }
+
+  Widget _buildOutsideBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3E8FF),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: const Color(0xFFE9D5FF)),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FaIcon(FontAwesomeIcons.arrowUpRightFromSquare,
+              size: 9, color: Color(0xFF7E22CE)),
+          SizedBox(width: 4),
+          Text(
+            "Outside Pharmacy",
+            style: TextStyle(
+              color: Color(0xFF7E22CE),
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -31,6 +31,20 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
 
   List<String> _selectedSymptoms = [];
   String _category = 'Antibiotic';
+  String _unitType = 'Tablets';
+
+  @override
+  void initState() {
+    super.initState();
+    final categories = ref.read(medicineRepositoryProvider).categories;
+    if (categories.isNotEmpty) {
+      _category = categories.first;
+    }
+    final units = ref.read(medicineRepositoryProvider).units;
+    if (units.isNotEmpty) {
+      _unitType = units.first;
+    }
+  }
 
   @override
   void dispose() {
@@ -44,6 +58,67 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
     super.dispose();
   }
 
+  Future<void> _promptNewCategory() async {
+    final textCtrl = TextEditingController();
+    final newCat = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Add New Category",
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        content: TextField(
+          controller: textCtrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+              labelText: "Category Name", hintText: "e.g. Ophthalmology"),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text("Cancel")),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, textCtrl.text.trim()),
+            child: const Text("Add"),
+          ),
+        ],
+      ),
+    );
+
+    if (newCat != null && newCat.isNotEmpty) {
+      await ref.read(medicineRepositoryProvider).addCategory(newCat);
+      setState(() => _category = newCat);
+    }
+  }
+
+  Future<void> _promptNewUnit() async {
+    final textCtrl = TextEditingController();
+    final newUnit = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Add Packaging Unit",
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        content: TextField(
+          controller: textCtrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+              labelText: "Unit / Packaging Name",
+              hintText: "e.g. Inhalers, Strips, Packs"),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text("Cancel")),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, textCtrl.text.trim()),
+            child: const Text("Add"),
+          ),
+        ],
+      ),
+    );
+
+    if (newUnit != null && newUnit.isNotEmpty) {
+      await ref.read(medicineRepositoryProvider).addUnit(newUnit);
+      setState(() => _unitType = newUnit);
+    }
+  }
+
   void _handleSave() {
     if (!_formKey.currentState!.validate()) return;
 
@@ -51,6 +126,7 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
           brandName: _brandController.text.trim(),
           genericName: _genericController.text.trim(),
           category: _category,
+          unitType: _unitType,
           symptoms: _selectedSymptoms,
           initialBatchNumber: _batchController.text.trim(),
           initialQuantity: int.tryParse(_stockController.text) ?? 100,
@@ -62,7 +138,7 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Medicine and initial stock batch recorded!'),
+        content: Text('Medicine and initial batch recorded!'),
         backgroundColor: AppColors.success,
       ),
     );
@@ -70,11 +146,14 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final categories = ref.watch(medicineRepositoryProvider).categories;
+    final units = ref.watch(medicineRepositoryProvider).units;
+
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       backgroundColor: AppColors.bgSurface,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 720),
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 760),
         child: Padding(
           padding: const EdgeInsets.all(24.0),
           child: Form(
@@ -92,17 +171,14 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                           FaIcon(FontAwesomeIcons.circlePlus,
                               size: 16, color: AppColors.primary),
                           SizedBox(width: 10),
-                          Text(
-                            "Add Medicine & Initial Batch",
-                            style: TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w700),
-                          ),
+                          Text("Add Medicine & Initial Batch",
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w700)),
                         ],
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close, size: 20),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
+                          icon: const Icon(Icons.close, size: 20),
+                          onPressed: () => Navigator.of(context).pop()),
                     ],
                   ),
                   const Divider(height: 24, color: AppColors.border),
@@ -135,42 +211,104 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                   ),
                   const SizedBox(height: 14),
 
-                  // Category & Batch Number
+                  // Category & Packaging Unit Dropdowns
                   Row(
                     children: [
+                      // Dynamic Category with "+ Add Custom"
                       Expanded(
                         flex: 3,
                         child: DropdownButtonFormField<String>(
-                          value: _category,
+                          value: categories.contains(_category)
+                              ? _category
+                              : (categories.isNotEmpty
+                                  ? categories.first
+                                  : null),
                           isExpanded: true,
                           decoration:
-                              const InputDecoration(labelText: "Category"),
+                              const InputDecoration(labelText: "Category *"),
                           items: [
-                            'Antibiotic',
-                            'Antipyretic / Analgesic',
-                            'Antacid / PPI',
-                            'Antihistamine',
-                            'Antihypertensive',
-                            'Antidiabetic',
-                            'Vitamin / Supplement',
-                          ]
-                              .map((c) => DropdownMenuItem(
-                                    value: c,
-                                    child: Text(c,
-                                        style: const TextStyle(fontSize: 13),
-                                        overflow: TextOverflow.ellipsis),
-                                  ))
-                              .toList(),
-                          onChanged: (v) => setState(() => _category = v!),
+                            ...categories.map((c) => DropdownMenuItem(
+                                value: c,
+                                child: Text(c,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13)))),
+                            const DropdownMenuItem(
+                              value: '__ADD_NEW__',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.add,
+                                      size: 14, color: AppColors.primary),
+                                  SizedBox(width: 4),
+                                  Text("+ Add New Category...",
+                                      style: TextStyle(
+                                          color: AppColors.primary,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12.5)),
+                                ],
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v == '__ADD_NEW__') {
+                              _promptNewCategory();
+                            } else if (v != null) {
+                              setState(() => _category = v);
+                            }
+                          },
                         ),
                       ),
                       const SizedBox(width: 12),
+
+                      // Dynamic Packaging Unit with "+ Add Custom"
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          value: units.contains(_unitType)
+                              ? _unitType
+                              : (units.isNotEmpty ? units.first : null),
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                              labelText: "Packaging / Unit *"),
+                          items: [
+                            ...units.map((u) => DropdownMenuItem(
+                                value: u,
+                                child: Text(u,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13)))),
+                            const DropdownMenuItem(
+                              value: '__ADD_NEW_UNIT__',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.add,
+                                      size: 14, color: AppColors.primary),
+                                  SizedBox(width: 4),
+                                  Text("+ New Unit...",
+                                      style: TextStyle(
+                                          color: AppColors.primary,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12.5)),
+                                ],
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v == '__ADD_NEW_UNIT__') {
+                              _promptNewUnit();
+                            } else if (v != null) {
+                              setState(() => _unitType = v);
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+
+                      // Initial Batch Number
                       Expanded(
                         flex: 2,
                         child: TextFormField(
                           controller: _batchController,
                           decoration: const InputDecoration(
-                              labelText: "Initial Batch No *"),
+                              labelText: "Batch Number *"),
                           validator: (v) =>
                               v == null || v.trim().isEmpty ? "Required" : null,
                         ),
@@ -179,15 +317,15 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                   ),
                   const SizedBox(height: 14),
 
-                  // Quantity, Cost Price, Selling Price & Expiry
+                  // Quantity, Cost, Selling, Expiry
                   Row(
                     children: [
                       Expanded(
                         child: TextFormField(
                           controller: _stockController,
                           keyboardType: TextInputType.number,
-                          decoration:
-                              const InputDecoration(labelText: "Units Inward"),
+                          decoration: InputDecoration(
+                              labelText: "Quantity ($_unitType)"),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -244,19 +382,16 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
 
                   const SizedBox(height: 24),
 
-                  // Footer Actions
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       OutlinedButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text("Cancel"),
-                      ),
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: const Text("Cancel")),
                       const SizedBox(width: 10),
                       ElevatedButton(
-                        onPressed: _handleSave,
-                        child: const Text("Save Medicine & Batch"),
-                      ),
+                          onPressed: _handleSave,
+                          child: const Text("Save Medicine & Batch")),
                     ],
                   ),
                 ],

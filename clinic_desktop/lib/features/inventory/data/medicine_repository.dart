@@ -1,4 +1,5 @@
 // lib/features/inventory/data/medicine_repository.dart
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
@@ -17,12 +18,16 @@ class MedicineRepository extends ChangeNotifier {
   final ApiClient _client;
   List<Medicine> _medicines = [];
   List<String> _masterSymptoms = [];
+  List<String> _categories = [];
+  List<String> _units = [];
   bool _isLoading = true;
 
   MedicineRepository(this._client);
 
   List<Medicine> get medicines => List.unmodifiable(_medicines);
   List<String> get masterSymptoms => List.unmodifiable(_masterSymptoms);
+  List<String> get categories => List.unmodifiable(_categories);
+  List<String> get units => List.unmodifiable(_units);
   bool get isLoading => _isLoading;
 
   Future<void> loadFromDatabase() async {
@@ -30,7 +35,6 @@ class MedicineRepository extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // 1. Fetch medicines with computed batch inventory
       final medRes = await _client.dio.get('/api/medicines');
       final List<dynamic> medData = medRes.data;
       _medicines = medData.map((m) {
@@ -39,6 +43,7 @@ class MedicineRepository extends ChangeNotifier {
           brandName: m['brandName'] as String,
           genericName: m['genericName'] as String,
           category: m['category'] as String,
+          unitType: m['unitType'] as String? ?? 'Tablets',
           symptoms: List<String>.from(m['symptoms'] ?? []),
           totalStock: (m['totalStock'] as num?)?.toInt() ?? 0,
           activeSellingPrice:
@@ -47,14 +52,106 @@ class MedicineRepository extends ChangeNotifier {
         );
       }).toList();
 
-      // 2. Fetch master symptoms catalog
       final symRes = await _client.dio.get('/api/symptoms');
       _masterSymptoms = List<String>.from(symRes.data);
+
+      final catRes = await _client.dio.get('/api/categories');
+      _categories = List<String>.from(catRes.data);
+
+      final unitRes = await _client.dio.get('/api/units');
+      _units = List<String>.from(unitRes.data);
     } catch (e) {
       debugPrint("API Error loading medicines: $e");
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  // ==========================================
+  // MEDICINE CRUD
+  // ==========================================
+  Future<void> updateMedicine({
+    required int medicineId,
+    required String brandName,
+    required String genericName,
+    required String category,
+    required String unitType,
+    required List<String> symptoms,
+  }) async {
+    await _client.dio.put(
+      '/api/medicines/$medicineId',
+      data: {
+        'brand_name': brandName,
+        'generic_name': genericName,
+        'category': category,
+        'unit_type': unitType,
+        'symptoms': symptoms,
+      },
+    );
+    await loadFromDatabase();
+  }
+
+  Future<void> deleteMedicine(int medicineId) async {
+    await _client.dio.delete('/api/medicines/$medicineId');
+    await loadFromDatabase();
+  }
+
+  // ==========================================
+  // CATEGORIES MASTER MANAGEMENT
+  // ==========================================
+  Future<void> addCategory(String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    await _client.dio.post('/api/categories', data: {'name': clean});
+    await loadFromDatabase();
+  }
+
+  Future<void> renameCategory(String oldName, String newName) async {
+    final clean = newName.trim();
+    if (clean.isEmpty) return;
+    await _client.dio
+        .put('/api/categories/$oldName', data: {'new_name': clean});
+    await loadFromDatabase();
+  }
+
+  Future<void> deleteCategory(String name) async {
+    await _client.dio.delete('/api/categories/$name');
+    await loadFromDatabase();
+  }
+
+  // ==========================================
+  // PACKAGING UNITS MASTER MANAGEMENT
+  // ==========================================
+  Future<void> addUnit(String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    await _client.dio.post('/api/units', data: {'name': clean});
+    await loadFromDatabase();
+  }
+
+  Future<void> renameUnit(String oldName, String newName) async {
+    final clean = newName.trim();
+    if (clean.isEmpty) return;
+    await _client.dio.put('/api/units/$oldName', data: {'new_name': clean});
+    await loadFromDatabase();
+  }
+
+  Future<void> deleteUnit(String name) async {
+    await _client.dio.delete('/api/units/$name');
+    await loadFromDatabase();
+  }
+
+  // ==========================================
+  // BATCHES & SEARCH
+  // ==========================================
+  Future<List<Map<String, dynamic>>> getExpiringBatches() async {
+    try {
+      final res = await _client.dio.get('/api/inventory/batches/expiring');
+      final List<dynamic> data = res.data;
+      return data.map((b) => Map<String, dynamic>.from(b)).toList();
+    } catch (_) {
+      return [];
     }
   }
 
@@ -72,6 +169,7 @@ class MedicineRepository extends ChangeNotifier {
           brandName: m['brandName'] as String,
           genericName: m['genericName'] as String,
           category: m['category'] as String,
+          unitType: m['unitType'] as String? ?? 'Tablets',
           symptoms: List<String>.from(m['symptoms'] ?? []),
           totalStock: (m['totalStock'] as num?)?.toInt() ?? 0,
           activeSellingPrice:
@@ -127,6 +225,7 @@ class MedicineRepository extends ChangeNotifier {
     required String brandName,
     required String genericName,
     required String category,
+    String unitType = 'Tablets',
     required List<String> symptoms,
     String? initialBatchNumber,
     int? initialQuantity,
@@ -140,6 +239,7 @@ class MedicineRepository extends ChangeNotifier {
         'brand_name': brandName,
         'generic_name': genericName,
         'category': category,
+        'unit_type': unitType,
         'symptoms': symptoms,
         'initial_batch_number': initialBatchNumber,
         'initial_quantity': initialQuantity,
