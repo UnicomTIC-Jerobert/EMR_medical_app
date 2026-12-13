@@ -9,6 +9,9 @@ import 'features/patients/presentation/patient_providers.dart';
 import 'features/patients/presentation/patients_view.dart';
 import 'features/consultation/presentation/consultation_view.dart';
 import 'features/inventory/presentation/inventory_view.dart';
+import 'features/queue/presentation/doctor_queue_board.dart';
+import 'features/queue/presentation/pharmacy_counter_view.dart';
+import 'features/queue/presentation/queue_providers.dart';
 import 'core/network/server_settings_dialog.dart';
 
 class MainShellLayout extends ConsumerStatefulWidget {
@@ -19,10 +22,14 @@ class MainShellLayout extends ConsumerStatefulWidget {
 }
 
 class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
-  int _activeNavIndex = 0; // 0 = Consultation, 1 = Patients, 2 = Inventory
+  // 0 = Consultation, 1 = Patients & Check-in, 2 = Pharmacy Counter, 3 = Inventory
+  int _activeNavIndex = 0;
 
   @override
   Widget build(BuildContext context) {
+    // 1. Establish persistent real-time WebSocket connection to Python backend
+    ref.watch(queueWebSocketProvider);
+
     final activePatient = ref.watch(activePatientProvider);
 
     return Scaffold(
@@ -59,10 +66,15 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                   ),
                 ),
                 const SizedBox(height: 16),
+
+                // 4 Dedicated Clinical Tabs
                 _buildNavItem(0, FontAwesomeIcons.userDoctor, "Consultation"),
-                _buildNavItem(1, FontAwesomeIcons.users, "Patients"),
+                _buildNavItem(1, FontAwesomeIcons.users, "Patients & Check-in"),
                 _buildNavItem(
-                    2, FontAwesomeIcons.prescriptionBottleMedical, "Inventory"),
+                    2, FontAwesomeIcons.boxesPacking, "Pharmacy Counter"),
+                _buildNavItem(
+                    3, FontAwesomeIcons.prescriptionBottleMedical, "Inventory"),
+
                 const Spacer(),
 
                 // Interactive Server Connection Button at bottom of sidebar
@@ -91,7 +103,7 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                "Python API Server",
+                                "FastAPI + WebSockets",
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 11.5,
@@ -99,7 +111,7 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                                 ),
                               ),
                               Text(
-                                "Click to configure IP",
+                                "Real-Time Connected",
                                 style: TextStyle(
                                   color: AppColors.textLight,
                                   fontSize: 10,
@@ -153,7 +165,7 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
   Widget _buildTopHeader() {
     switch (_activeNavIndex) {
       case 0:
-        // CONSULTATION TAB: Shows Patient Search Bar
+        // CONSULTATION TAB (Doctor)
         return const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -162,17 +174,15 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
               children: [
                 Icon(Icons.circle, size: 10, color: AppColors.success),
                 SizedBox(width: 6),
-                Text(
-                  "Consultation Active",
-                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-                ),
+                Text("Doctor Workstation",
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               ],
             ),
           ],
         );
 
       case 1:
-        // PATIENTS TAB: Shows clean directory title (no search bar here!)
+        // PATIENTS TAB (Reception Check-in)
         return const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -182,27 +192,53 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                     size: 16, color: AppColors.primary),
                 SizedBox(width: 10),
                 Text(
-                  "Patient Directory & Records",
+                  "Patient Directory & OPD Check-in",
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
             Row(
               children: [
-                Icon(Icons.folder_shared_outlined,
+                Icon(Icons.badge_outlined,
                     size: 16, color: AppColors.textMuted),
                 SizedBox(width: 6),
-                Text(
-                  "Directory View",
-                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-                ),
+                Text("Reception Desk",
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               ],
             ),
           ],
         );
 
       case 2:
-        // INVENTORY TAB: Shows pharmacy stock management title
+        // PHARMACY COUNTER TAB (Dispensing & Collection)
+        return const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                FaIcon(FontAwesomeIcons.boxesPacking,
+                    size: 16, color: Color(0xFF7E22CE)),
+                SizedBox(width: 10),
+                Text(
+                  "Pharmacy Collection Counter",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Icon(Icons.verified_outlined,
+                    size: 16, color: AppColors.textMuted),
+                SizedBox(width: 6),
+                Text("Dispensing & Billing",
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ],
+            ),
+          ],
+        );
+
+      case 3:
+        // INVENTORY TAB (Stock Management)
         return const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -222,10 +258,8 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                 Icon(Icons.inventory_2_outlined,
                     size: 16, color: AppColors.textMuted),
                 SizedBox(width: 6),
-                Text(
-                  "Real-Time Stock Tracking",
-                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-                ),
+                Text("Real-Time Stock Tracking",
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               ],
             ),
           ],
@@ -239,6 +273,9 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
   Widget _buildActiveView(activePatient) {
     switch (_activeNavIndex) {
       case 0:
+        // DOCTOR WORKSTATION:
+        // If a patient is actively loaded, show their Consultation Form.
+        // If no patient is loaded, show the Live Waiting Queue Board!
         return ListView(
           children: [
             const ActivePatientBanner(),
@@ -248,17 +285,28 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                 onFinalized: () {
                   ref.read(activePatientProvider.notifier).state = null;
                 },
-              ),
+              )
+            else
+              const DoctorQueueBoard(),
           ],
         );
+
       case 1:
+        // RECEPTION DESK: Patient directory with [+ Check In] button
         return PatientsView(
           onStartConsultation: () {
-            setState(() => _activeNavIndex = 0); // Switch to Consultation tab
+            setState(() => _activeNavIndex = 0);
           },
         );
+
       case 2:
+        // PHARMACY COLLECTION COUNTER: Review meds & dispense
+        return const PharmacyCounterView();
+
+      case 3:
+        // INVENTORY: Catalog & Expiry Tracker
         return const InventoryView();
+
       default:
         return const SizedBox();
     }

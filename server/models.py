@@ -41,7 +41,6 @@ class MedicineCreate(BaseModel):
     selling_price: Optional[float] = None
     expiry_date: Optional[str] = None
 
-# NEW: Model for updating existing medicine catalog items
 class MedicineUpdate(BaseModel):
     brand_name: str
     generic_name: str
@@ -72,3 +71,12 @@ class VisitCreate(BaseModel):
     chiefComplaints: str
     clinicalData: Dict[str, Any]
     prescriptions: List[PrescriptionItem]
+
+# ==========================================
+# CLINICAL OPD QUEUE MODELS
+# ==========================================
+class QueueCheckin(BaseModel):
+    patient_id: str
+
+class QueuePharmacyTransfer(BaseModel):
+    visit_id: str

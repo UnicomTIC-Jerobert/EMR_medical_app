@@ -32,6 +32,21 @@ class PatientRepository {
         .toList();
   }
 
+  /// NEW: Fetches a single patient by ID (Used by Doctor's Queue Board)
+  Future<Patient?> getPatientById(String id) async {
+    try {
+      final response = await _client.dio
+          .get('/api/patients/search', queryParameters: {'q': id.trim()});
+      final List<dynamic> data = response.data;
+      if (data.isNotEmpty) {
+        return Patient.fromRow(Map<String, dynamic>.from(data.first));
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<MedicalProfile> getMedicalProfile(String patientId) async {
     final response =
         await _client.dio.get('/api/patients/$patientId/medical-profile');
@@ -44,7 +59,6 @@ class PatientRepository {
     return MedicalProfile(
       patientId: data['patientId'],
       bloodGroup: data['bloodGroup'] ?? 'Unknown',
-      isPregnant: data['isPregnant'] ?? false,
       allergies: allergies,
       chronicConditions: List<String>.from(data['chronicConditions'] ?? []),
       maintenanceMeds: List<String>.from(data['maintenanceMeds'] ?? []),
@@ -59,7 +73,6 @@ class PatientRepository {
       '/api/patients/${profile.patientId}/medical-profile',
       data: {
         'blood_group': profile.bloodGroup,
-        'is_pregnant': profile.isPregnant,
         'allergies': profile.allergies.map((a) => a.toMap()).toList(),
         'chronic_conditions': profile.chronicConditions,
         'maintenance_meds': profile.maintenanceMeds,

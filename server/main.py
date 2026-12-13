@@ -1,5 +1,5 @@
 # server/main.py
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 import json
@@ -7,10 +7,10 @@ from database import get_db, init_db
 from models import (
     PatientCreate, MedicalProfileUpdate, MedicineCreate,
     MedicineUpdate, NameUpdate, SimpleNameCreate,
-    BatchReceive, VisitCreate
+    BatchReceive, VisitCreate, QueueCheckin, QueuePharmacyTransfer
 )
 
-app = FastAPI(title="OmniClinic EMR Local Server", version="1.4.0")
+app = FastAPI(title="OmniClinic EMR Local Server", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -20,12 +20,179 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ==========================================
+# REAL-TIME WEBSOCKET CONNECTION MANAGER
+# ==========================================
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: list[WebSocket] = []
+
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.append(websocket)
+
+    def disconnect(self, websocket: WebSocket):
+        if websocket in self.active_connections:
+            self.active_connections.remove(websocket)
+
+    async def broadcast(self, message: dict):
+        for connection in list(self.active_connections):
+            try:
+                await connection.send_json(message)
+            except Exception:
+                self.disconnect(connection)
+
+ws_manager = ConnectionManager()
+
+@app.websocket("/ws/queue")
+async def websocket_queue_endpoint(websocket: WebSocket):
+    await ws_manager.connect(websocket)
+    try:
+        while True:
+            # Keep-alive heartbeat ping from clients
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        ws_manager.disconnect(websocket)
+
 @app.on_event("startup")
 def startup_event():
     init_db()
 
 # ==========================================
-# 1. PATIENT DEMOGRAPHICS
+# 1. REAL-TIME OPD QUEUE & PHARMACY PIPELINE
+# ==========================================
+@app.post("/api/queue/checkin")
+async def checkin_patient_to_queue(data: QueueCheckin):
+    conn = get_db()
+    cursor = conn.cursor()
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    now_iso = datetime.now().isoformat()
+
+    # 1. Fetch patient demographics
+    patient = cursor.execute("SELECT * FROM patients WHERE id = ?", (data.patient_id,)).fetchone()
+    if not patient:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    # 2. Check if already waiting in today's active queue
+    active_entry = cursor.execute("""
+        SELECT * FROM clinic_queue 
+        WHERE patient_id = ? AND queue_date = ? AND status IN ('WAITING', 'IN_CONSULTATION')
+    """, (data.patient_id, today_str)).fetchone()
+
+    if active_entry:
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"Patient is already in today's queue as Token #{active_entry['token_number']}")
+
+    # 3. Calculate next daily token number
+    token_row = cursor.execute("""
+        SELECT COALESCE(MAX(token_number), 0) + 1 AS next_token 
+        FROM clinic_queue 
+        WHERE queue_date = ?
+    """, (today_str,)).fetchone()
+    next_token = token_row["next_token"]
+
+    # 4. Insert queue entry
+    with conn:
+        cursor.execute("""
+            INSERT INTO clinic_queue (token_number, patient_id, patient_name, patient_mobile, patient_gender, patient_dob, status, check_in_time, queue_date)
+            VALUES (?, ?, ?, ?, ?, ?, 'WAITING', ?, ?)
+        """, (
+            next_token, patient["id"], patient["full_name"], patient["mobile"],
+            patient["gender"], patient["dob"], now_iso, today_str
+        ))
+        queue_id = cursor.lastrowid
+    conn.close()
+
+    # 5. Broadcast instant WebSocket event to Doctor PC
+    await ws_manager.broadcast({"event": "QUEUE_UPDATED", "action": "CHECKIN", "token": next_token})
+
+    return {
+        "status": "success",
+        "queueId": queue_id,
+        "tokenNumber": next_token,
+        "patientName": patient["full_name"]
+    }
+
+@app.get("/api/queue/today")
+def get_today_queue():
+    conn = get_db()
+    today_str = datetime.now().strftime("%Y-%m-%d")
+
+    # Fetch all queue entries for today with attached visit prescriptions if in pharmacy stage
+    rows = conn.execute("""
+        SELECT 
+            q.*,
+            v.prescriptions,
+            v.chief_complaints
+        FROM clinic_queue q
+        LEFT JOIN visits v ON q.visit_id = v.id
+        WHERE q.queue_date = ? AND q.status != 'CANCELLED'
+        ORDER BY q.token_number ASC
+    """, (today_str,)).fetchall()
+    conn.close()
+
+    result = []
+    for r in rows:
+        prescriptions = json.loads(r["prescriptions"]) if r["prescriptions"] else []
+        result.append({
+            "id": r["id"],
+            "tokenNumber": r["token_number"],
+            "patientId": r["patient_id"],
+            "patientName": r["patient_name"],
+            "patientMobile": r["patient_mobile"],
+            "patientGender": r["patient_gender"],
+            "patientDob": r["patient_dob"],
+            "status": r["status"],
+            "checkInTime": r["check_in_time"],
+            "visitId": r["visit_id"],
+            "prescriptions": prescriptions,
+            "chiefComplaints": r["chief_complaints"] or ""
+        })
+    return result
+
+@app.put("/api/queue/{queue_id}/call")
+async def call_patient(queue_id: int):
+    conn = get_db()
+    with conn:
+        conn.execute("UPDATE clinic_queue SET status = 'IN_CONSULTATION' WHERE id = ?", (queue_id,))
+    conn.close()
+    await ws_manager.broadcast({"event": "QUEUE_UPDATED", "action": "CALLED", "queueId": queue_id})
+    return {"status": "success"}
+
+@app.put("/api/queue/{queue_id}/send-to-pharmacy")
+async def send_to_pharmacy(queue_id: int, data: QueuePharmacyTransfer):
+    conn = get_db()
+    with conn:
+        conn.execute("""
+            UPDATE clinic_queue 
+            SET status = 'PHARMACY_PENDING', visit_id = ? 
+            WHERE id = ?
+        """, (data.visit_id, queue_id))
+    conn.close()
+    await ws_manager.broadcast({"event": "QUEUE_UPDATED", "action": "PHARMACY_PENDING", "queueId": queue_id})
+    return {"status": "success"}
+
+@app.put("/api/queue/{queue_id}/complete")
+async def complete_dispensing(queue_id: int):
+    conn = get_db()
+    with conn:
+        conn.execute("UPDATE clinic_queue SET status = 'COMPLETED' WHERE id = ?", (queue_id,))
+    conn.close()
+    await ws_manager.broadcast({"event": "QUEUE_UPDATED", "action": "COMPLETED", "queueId": queue_id})
+    return {"status": "success"}
+
+@app.delete("/api/queue/{queue_id}")
+async def cancel_queue_entry(queue_id: int):
+    conn = get_db()
+    with conn:
+        conn.execute("UPDATE clinic_queue SET status = 'CANCELLED' WHERE id = ?", (queue_id,))
+    conn.close()
+    await ws_manager.broadcast({"event": "QUEUE_UPDATED", "action": "CANCELLED", "queueId": queue_id})
+    return {"status": "success"}
+
+# ==========================================
+# 2. PATIENT DEMOGRAPHICS
 # ==========================================
 @app.get("/api/patients")
 def get_patients():
@@ -81,7 +248,7 @@ def create_patient(data: PatientCreate):
     return {"id": patient_id, **data.dict(), "blood_group": "Unknown", "created_at": now}
 
 # ==========================================
-# 2. DECOUPLED MEDICAL PASSPORT
+# 3. DECOUPLED MEDICAL PASSPORT
 # ==========================================
 @app.get("/api/patients/{patient_id}/medical-profile")
 def get_medical_profile(patient_id: str):
@@ -141,7 +308,7 @@ def update_medical_profile(patient_id: str, data: MedicalProfileUpdate):
     return {"status": "success"}
 
 # ==========================================
-# 3. MEDICINES, BATCHES & FEFO ENGINE
+# 4. MEDICINES, BATCHES & FEFO ENGINE
 # ==========================================
 @app.get("/api/medicines")
 def get_medicines():
@@ -303,7 +470,6 @@ def create_medicine(data: MedicineCreate):
     conn.close()
     return {"id": med_id, "status": "created"}
 
-# NEW: EDIT MEDICINE METADATA
 @app.put("/api/medicines/{medicine_id}")
 def update_medicine(medicine_id: int, data: MedicineUpdate):
     conn = get_db()
@@ -314,7 +480,6 @@ def update_medicine(medicine_id: int, data: MedicineUpdate):
             WHERE id = ?
         """, (data.brand_name.strip(), data.generic_name.strip(), data.category.strip(), data.unit_type.strip(), json.dumps(data.symptoms), medicine_id))
 
-        # Register category and unit if new
         conn.execute("INSERT OR IGNORE INTO master_categories (name) VALUES (?)", (data.category.strip(),))
         conn.execute("INSERT OR IGNORE INTO master_units (name) VALUES (?)", (data.unit_type.strip(),))
 
@@ -324,13 +489,11 @@ def update_medicine(medicine_id: int, data: MedicineUpdate):
     conn.close()
     return {"status": "success", "id": medicine_id}
 
-# NEW: SAFE MEDICINE DELETE (Protected by Clinical History Guardrail)
 @app.delete("/api/medicines/{medicine_id}")
 def delete_medicine(medicine_id: int):
     conn = get_db()
     cursor = conn.cursor()
 
-    # Clinical Guardrail 1: Check if this medicine was ever dispensed in a consultation
     dispensed_count = cursor.execute("""
         SELECT COUNT(*) FROM stock_transactions 
         WHERE medicine_id = ? AND transaction_type = 'DISPENSED'
@@ -343,7 +506,6 @@ def delete_medicine(medicine_id: int):
             detail="Cannot delete this medicine because it has historical patient prescription records. This protects patient medical files."
         )
 
-    # Safe to delete if never dispensed to patients
     with conn:
         cursor.execute("DELETE FROM stock_transactions WHERE medicine_id = ?", (medicine_id,))
         cursor.execute("DELETE FROM medicine_batches WHERE medicine_id = ?", (medicine_id,))
@@ -381,7 +543,7 @@ def get_master_symptoms():
     return [r["name"] for r in rows]
 
 # ==========================================
-# 4. CONSULTATION & FEFO DISPENSING
+# 5. CONSULTATION & FEFO DISPENSING
 # ==========================================
 @app.post("/api/visits")
 def save_visit_and_dispense_fefo(data: VisitCreate):
@@ -471,7 +633,7 @@ def get_patient_visit_history(patient_id: str):
     ]
 
 # ==========================================
-# 5. CATEGORIES & UNITS MASTER MANAGEMENT (EDIT & DELETE)
+# 6. CATEGORIES & UNITS MASTER MANAGEMENT
 # ==========================================
 @app.get("/api/categories")
 def get_categories():
@@ -508,7 +670,6 @@ def delete_category(name: str):
     conn = get_db()
     cursor = conn.cursor()
 
-    # Safety check: Is this category assigned to any medicine?
     used_count = cursor.execute("SELECT COUNT(*) FROM medicines WHERE category = ?", (name,)).fetchone()[0]
     if used_count > 0:
         conn.close()
@@ -557,7 +718,6 @@ def delete_unit(name: str):
     conn = get_db()
     cursor = conn.cursor()
 
-    # Safety check: Is this unit assigned to any medicine?
     used_count = cursor.execute("SELECT COUNT(*) FROM medicines WHERE unit_type = ?", (name,)).fetchone()[0]
     if used_count > 0:
         conn.close()

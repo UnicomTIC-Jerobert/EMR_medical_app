@@ -10,6 +10,9 @@ import '../../inventory/models/medicine.dart';
 import '../models/visit_models.dart';
 import 'prescription_pdf_dialog.dart';
 import '../data/visit_repository.dart';
+// OPD Queue Imports
+import '../../queue/data/queue_repository.dart';
+import '../../queue/presentation/queue_providers.dart';
 
 class PrescriptionRowState {
   final String id;
@@ -223,9 +226,19 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
             prescriptions: presItems,
           );
 
-      // 2. Refresh inventory cache
+      // 2. OPD QUEUE LIFECYCLE: If this consultation was called from today's queue, transition to PHARMACY_PENDING
+      final activeQueueItem = ref.read(activeConsultationQueueItemProvider);
+      if (activeQueueItem != null) {
+        await ref
+            .read(queueRepositoryProvider)
+            .sendToPharmacy(activeQueueItem.id, visitRef);
+        ref.read(activeConsultationQueueItemProvider.notifier).state = null;
+      }
+
+      // 3. Refresh inventory cache
       await ref.read(medicineRepositoryProvider).loadFromDatabase();
 
+      // 4. Show Native PDF Preview & Direct Print Dialog
       if (mounted) {
         await showDialog(
           context: context,
@@ -239,6 +252,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
           ),
         );
 
+        // 5. Clear consultation session after dialog closes
         widget.onFinalized();
       }
     } catch (e) {

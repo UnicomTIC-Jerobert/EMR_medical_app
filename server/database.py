@@ -53,7 +53,7 @@ def init_db():
             );
         """)
 
-        # 4. NEW: Master Categories Catalog (Editable & Seeded with 7 entries)
+        # 4. Master Categories Catalog (Editable & Seeded with 7 entries)
         conn.execute("""
             CREATE TABLE IF NOT EXISTS master_categories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,7 +61,7 @@ def init_db():
             );
         """)
 
-        # 5. NEW: Master Packaging / Units Catalog (Pills, Bottles, Boxes, etc.)
+        # 5. Master Packaging / Units Catalog (Tablets, Bottles, Boxes, etc.)
         conn.execute("""
             CREATE TABLE IF NOT EXISTS master_units (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,11 +81,11 @@ def init_db():
             );
         """)
 
-        # Ensure unit_type column exists if table was already created earlier
+        # Ensure unit_type column exists if table was created previously
         try:
             conn.execute("ALTER TABLE medicines ADD COLUMN unit_type TEXT NOT NULL DEFAULT 'Tablets';")
         except sqlite3.OperationalError:
-            pass  # Already exists
+            pass
 
         # 7. Medicine Batches
         conn.execute("""
@@ -128,6 +128,24 @@ def init_db():
                 chief_complaints TEXT,
                 clinical_data JSON NOT NULL,
                 prescriptions JSON NOT NULL,
+                FOREIGN KEY (patient_id) REFERENCES patients (id)
+            );
+        """)
+
+        # 10. NEW: Clinical OPD Queue Table (Tokens, Daily Flow, Status Transitions)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS clinic_queue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                token_number INTEGER NOT NULL,
+                patient_id TEXT NOT NULL,
+                patient_name TEXT NOT NULL,
+                patient_mobile TEXT NOT NULL,
+                patient_gender TEXT NOT NULL,
+                patient_dob TEXT NOT NULL,
+                status TEXT NOT NULL, -- 'WAITING', 'IN_CONSULTATION', 'PHARMACY_PENDING', 'COMPLETED', 'CANCELLED'
+                check_in_time TEXT NOT NULL,
+                queue_date TEXT NOT NULL, -- YYYY-MM-DD for daily token reset
+                visit_id TEXT,
                 FOREIGN KEY (patient_id) REFERENCES patients (id)
             );
         """)

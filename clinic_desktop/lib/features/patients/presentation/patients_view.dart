@@ -1,13 +1,14 @@
 // lib/features/patients/presentation/patients_view.dart
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/patient_repository.dart';
 import '../models/patient.dart';
-import 'patient_providers.dart';
 import 'patient_registration_dialog.dart';
 import '../../consultation/presentation/patient_history_dialog.dart';
+import '../../queue/data/queue_repository.dart';
 
 class PatientsView extends ConsumerStatefulWidget {
   final VoidCallback onStartConsultation;
@@ -131,7 +132,7 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                         child: Text("Emergency Contact / Address",
                             style: _tblHeaderStyle)),
                     SizedBox(
-                        width: 200,
+                        width: 210,
                         child: Text("Actions",
                             textAlign: TextAlign.right,
                             style: _tblHeaderStyle)),
@@ -207,16 +208,16 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                                 style: const TextStyle(
                                     fontSize: 13, color: AppColors.textMuted)),
                           ),
-                          // DOB & Gender
+                          // DOB & Gender with auto-calculated age
                           Expanded(
                             flex: 2,
                             child: Text(
-                                "${patient.age} yrs (${patient.gender}) • ${patient.dob}",
-                                style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w500)),
+                              "${patient.age} yrs (${patient.gender}) • ${patient.dob}",
+                              style: const TextStyle(
+                                  fontSize: 12.5, fontWeight: FontWeight.w500),
+                            ),
                           ),
-                          // Blood Group
+                          // Emergency Contact / Address
                           Expanded(
                             flex: 3,
                             child: Text(
@@ -227,9 +228,9 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                                   fontSize: 12, color: AppColors.textMuted),
                             ),
                           ),
-                          // Action Buttons: [History] & [Consult]
+                          // Action Buttons: [History] & [+ Check In]
                           SizedBox(
-                            width: 200,
+                            width: 210,
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
@@ -255,24 +256,53 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                                   },
                                 ),
                                 const SizedBox(width: 6),
-                                // 2. Start Consultation Button
+
+                                // 2. NEW: Check In / Issue Token Button
                                 ElevatedButton.icon(
-                                  icon: const FaIcon(
-                                      FontAwesomeIcons.stethoscope,
+                                  icon: const FaIcon(FontAwesomeIcons.userCheck,
                                       size: 11),
-                                  label: const Text("Consult"),
+                                  label: const Text("Check In"),
                                   style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.primary,
+                                    foregroundColor: Colors.white,
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 6),
+                                        horizontal: 10, vertical: 6),
                                     textStyle: const TextStyle(
                                         fontSize: 12,
-                                        fontWeight: FontWeight.w600),
+                                        fontWeight: FontWeight.bold),
                                   ),
-                                  onPressed: () {
-                                    ref
-                                        .read(activePatientProvider.notifier)
-                                        .state = patient;
-                                    widget.onStartConsultation();
+                                  onPressed: () async {
+                                    try {
+                                      final result = await ref
+                                          .read(queueRepositoryProvider)
+                                          .checkInPatient(patient.id);
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                                "${patient.fullName} checked in as Token #${result['tokenNumber']}!"),
+                                            backgroundColor: AppColors.success,
+                                            duration:
+                                                const Duration(seconds: 3),
+                                          ),
+                                        );
+                                      }
+                                    } on DioException catch (e) {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                                e.response?.data['detail'] ??
+                                                    "Check-in failed."),
+                                            backgroundColor: AppColors.danger,
+                                            duration:
+                                                const Duration(seconds: 4),
+                                          ),
+                                        );
+                                      }
+                                    }
                                   },
                                 ),
                               ],
