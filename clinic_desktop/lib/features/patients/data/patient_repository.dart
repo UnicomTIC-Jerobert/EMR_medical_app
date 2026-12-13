@@ -32,19 +32,27 @@ class PatientRepository {
         .toList();
   }
 
-  /// NEW: Fetches a single patient by ID (Used by Doctor's Queue Board)
+  /// Direct fetch by ID (Used by Doctor's Queue Board to load consultation)
   Future<Patient?> getPatientById(String id) async {
+    final cleanId = id.trim();
     try {
-      final response = await _client.dio
-          .get('/api/patients/search', queryParameters: {'q': id.trim()});
-      final List<dynamic> data = response.data;
-      if (data.isNotEmpty) {
-        return Patient.fromRow(Map<String, dynamic>.from(data.first));
+      // 1. Direct fetch from dedicated endpoint
+      final response = await _client.dio.get('/api/patients/$cleanId');
+      if (response.data != null) {
+        return Patient.fromRow(Map<String, dynamic>.from(response.data));
       }
-      return null;
     } catch (_) {
-      return null;
+      // 2. Fallback search if direct fetch encounters an issue
+      try {
+        final searchRes = await _client.dio
+            .get('/api/patients/search', queryParameters: {'q': cleanId});
+        final List<dynamic> data = searchRes.data;
+        if (data.isNotEmpty) {
+          return Patient.fromRow(Map<String, dynamic>.from(data.first));
+        }
+      } catch (_) {}
     }
+    return null;
   }
 
   Future<MedicalProfile> getMedicalProfile(String patientId) async {

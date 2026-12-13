@@ -9,8 +9,7 @@ class QueueItem {
   final String patientMobile;
   final String patientGender;
   final String patientDob;
-  final String
-      status; // 'WAITING', 'IN_CONSULTATION', 'PHARMACY_PENDING', 'COMPLETED'
+  final String status;
   final DateTime checkInTime;
   final String? visitId;
   final List<PrescriptionItem> prescriptions;
@@ -55,29 +54,30 @@ class QueueItem {
     final presList = (json['prescriptions'] as List<dynamic>? ?? []).map((p) {
       final pMap = Map<String, dynamic>.from(p);
       return PrescriptionItem(
-        id: pMap['id'] ?? '',
-        medicineId: pMap['medicineId'] ?? 0,
-        medicineName: pMap['medicineName'] ?? '',
-        dosage: pMap['dosage'] ?? '',
-        frequency: pMap['frequency'] ?? '',
-        durationDays: pMap['durationDays'] ?? 0,
-        instructions: pMap['instructions'] ?? '',
+        id: pMap['id']?.toString() ?? '',
+        medicineId: (pMap['medicineId'] as num?)?.toInt() ?? 0,
+        medicineName: pMap['medicineName']?.toString() ?? '',
+        dosage: pMap['dosage']?.toString() ?? '',
+        frequency: pMap['frequency']?.toString() ?? '',
+        durationDays: (pMap['durationDays'] as num?)?.toInt() ?? 0,
+        instructions: pMap['instructions']?.toString() ?? '',
       );
     }).toList();
 
     return QueueItem(
-      id: json['id'] as int,
-      tokenNumber: json['tokenNumber'] as int,
-      patientId: json['patientId'] as String,
-      patientName: json['patientName'] as String,
-      patientMobile: json['patientMobile'] as String,
-      patientGender: json['patientGender'] as String,
-      patientDob: json['patientDob'] as String,
-      status: json['status'] as String,
-      checkInTime: DateTime.parse(json['checkInTime'] as String),
-      visitId: json['visitId'] as String?,
+      id: (json['id'] as num).toInt(),
+      tokenNumber: (json['tokenNumber'] as num).toInt(),
+      patientId: json['patientId']?.toString() ?? '',
+      patientName: json['patientName']?.toString() ?? '',
+      patientMobile: json['patientMobile']?.toString() ?? '',
+      patientGender: json['patientGender']?.toString() ?? 'Male',
+      patientDob: json['patientDob']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'WAITING',
+      checkInTime: DateTime.tryParse(json['checkInTime']?.toString() ?? '') ??
+          DateTime.now(),
+      visitId: json['visitId']?.toString(),
       prescriptions: presList,
-      chiefComplaints: json['chiefComplaints'] as String? ?? '',
+      chiefComplaints: json['chiefComplaints']?.toString() ?? '',
     );
   }
 }

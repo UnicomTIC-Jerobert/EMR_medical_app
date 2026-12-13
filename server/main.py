@@ -10,7 +10,7 @@ from models import (
     BatchReceive, VisitCreate, QueueCheckin, QueuePharmacyTransfer
 )
 
-app = FastAPI(title="OmniClinic EMR Local Server", version="2.0.0")
+app = FastAPI(title="OmniClinic EMR Local Server", version="2.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -192,7 +192,7 @@ async def cancel_queue_entry(queue_id: int):
     return {"status": "success"}
 
 # ==========================================
-# 2. PATIENT DEMOGRAPHICS
+# 2. PATIENT DEMOGRAPHICS (Fixed & Added get_patient_by_id)
 # ==========================================
 @app.get("/api/patients")
 def get_patients():
@@ -208,6 +208,24 @@ def get_patients():
     conn.close()
     return [dict(r) for r in rows]
 
+# NEW: Direct fetch by ID (Fixes the "Call Patient" button!)
+@app.get("/api/patients/{patient_id}")
+def get_patient_by_id(patient_id: str):
+    conn = get_db()
+    row = conn.execute("""
+        SELECT 
+            p.*, 
+            COALESCE(pmp.blood_group, 'Unknown') AS blood_group
+        FROM patients p
+        LEFT JOIN patient_medical_profiles pmp ON p.id = pmp.patient_id
+        WHERE p.id = ?
+    """, (patient_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Patient not found")
+    return dict(row)
+
+# UPDATED: Search now checks p.id as well
 @app.get("/api/patients/search")
 def search_patients(q: str):
     clean_q = f"%{q.strip().lower()}%"
@@ -218,9 +236,9 @@ def search_patients(q: str):
             COALESCE(pmp.blood_group, 'Unknown') AS blood_group
         FROM patients p
         LEFT JOIN patient_medical_profiles pmp ON p.id = pmp.patient_id
-        WHERE lower(p.full_name) LIKE ? OR p.mobile LIKE ? OR p.dob LIKE ?
+        WHERE lower(p.id) LIKE ? OR lower(p.full_name) LIKE ? OR p.mobile LIKE ? OR p.dob LIKE ?
         ORDER BY p.created_at DESC LIMIT 10
-    """, (clean_q, clean_q, clean_q)).fetchall()
+    """, (clean_q, clean_q, clean_q, clean_q)).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 

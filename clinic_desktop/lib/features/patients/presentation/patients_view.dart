@@ -9,6 +9,7 @@ import '../models/patient.dart';
 import 'patient_registration_dialog.dart';
 import '../../consultation/presentation/patient_history_dialog.dart';
 import '../../queue/data/queue_repository.dart';
+import '../../queue/presentation/queue_providers.dart'; // <-- 1. Added provider import
 
 class PatientsView extends ConsumerStatefulWidget {
   final VoidCallback onStartConsultation;
@@ -257,7 +258,7 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                                 ),
                                 const SizedBox(width: 6),
 
-                                // 2. NEW: Check In / Issue Token Button
+                                // 2. Check In / Issue Token Button
                                 ElevatedButton.icon(
                                   icon: const FaIcon(FontAwesomeIcons.userCheck,
                                       size: 11),
@@ -276,6 +277,10 @@ class _PatientsViewState extends ConsumerState<PatientsView> {
                                       final result = await ref
                                           .read(queueRepositoryProvider)
                                           .checkInPatient(patient.id);
+
+                                      // 2. Instantly refresh the doctor queue cache
+                                      ref.invalidate(todayQueueProvider);
+
                                       if (context.mounted) {
                                         ScaffoldMessenger.of(context)
                                             .showSnackBar(

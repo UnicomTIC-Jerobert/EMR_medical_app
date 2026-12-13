@@ -67,7 +67,7 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                 ),
                 const SizedBox(height: 16),
 
-                // 4 Dedicated Clinical Tabs
+                // 4 Dedicated Clinical OPD Tabs
                 _buildNavItem(0, FontAwesomeIcons.userDoctor, "Consultation"),
                 _buildNavItem(1, FontAwesomeIcons.users, "Patients & Check-in"),
                 _buildNavItem(
@@ -274,22 +274,27 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
     switch (_activeNavIndex) {
       case 0:
         // DOCTOR WORKSTATION:
-        // If a patient is actively loaded, show their Consultation Form.
-        // If no patient is loaded, show the Live Waiting Queue Board!
-        return ListView(
-          children: [
-            const ActivePatientBanner(),
-            if (activePatient != null)
+        // If a patient is called into consultation, show their Form.
+        // If doctor is waiting for the next patient, show the Live Queue Board directly!
+        if (activePatient != null) {
+          return ListView(
+            children: [
+              const ActivePatientBanner(),
               ConsultationView(
                 patient: activePatient,
                 onFinalized: () {
                   ref.read(activePatientProvider.notifier).state = null;
                 },
-              )
-            else
-              const DoctorQueueBoard(),
-          ],
-        );
+              ),
+            ],
+          );
+        } else {
+          return ListView(
+            children: const [
+              DoctorQueueBoard(),
+            ],
+          );
+        }
 
       case 1:
         // RECEPTION DESK: Patient directory with [+ Check In] button

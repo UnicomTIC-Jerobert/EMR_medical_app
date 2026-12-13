@@ -1,29 +1,74 @@
 // lib/features/queue/presentation/doctor_queue_board.dart
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../patients/data/patient_repository.dart';
+import '../../patients/models/patient.dart';
 import '../../patients/presentation/patient_providers.dart';
 import '../data/queue_repository.dart';
-import '../models/queue_item.dart';
 import 'queue_providers.dart';
 
-class DoctorQueueBoard extends ConsumerWidget {
+class DoctorQueueBoard extends ConsumerStatefulWidget {
   const DoctorQueueBoard({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DoctorQueueBoard> createState() => _DoctorQueueBoardState();
+}
+
+class _DoctorQueueBoardState extends ConsumerState<DoctorQueueBoard> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Safety auto-poll every 3 seconds alongside WebSockets
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) {
+      ref.invalidate(todayQueueProvider);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final queueAsync = ref.watch(todayQueueProvider);
 
     return queueAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text("Error loading queue: $e")),
+      loading: () => const Center(
+        child: Padding(
+          padding: EdgeInsets.all(40.0),
+          child: CircularProgressIndicator(),
+        ),
+      ),
+      error: (e, stack) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            children: [
+              const Icon(Icons.error_outline,
+                  color: AppColors.danger, size: 36),
+              const SizedBox(height: 10),
+              Text("Error loading queue: $e",
+                  style: const TextStyle(color: AppColors.danger)),
+              const SizedBox(height: 10),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text("Retry"),
+                onPressed: () => ref.refresh(todayQueueProvider),
+              ),
+            ],
+          ),
+        ),
+      ),
       data: (items) {
         final waitingList = items.where((i) => i.isWaiting).toList();
-        final inConsultationList =
-            items.where((i) => i.isInConsultation).toList();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -65,32 +110,49 @@ class DoctorQueueBoard extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: AppColors.successBg,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFFA7F3D0)),
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.bolt, size: 14, color: AppColors.success),
-                        SizedBox(width: 4),
-                        Text("Live Real-Time Sync",
-                            style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.success)),
-                      ],
-                    ),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.refresh, size: 16),
+                        label: const Text("Refresh Queue"),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          textStyle: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        onPressed: () => ref.refresh(todayQueueProvider),
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: AppColors.successBg,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: const Color(0xFFA7F3D0)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.bolt,
+                                size: 14, color: AppColors.success),
+                            SizedBox(width: 4),
+                            Text("Live Real-Time Sync",
+                                style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.success)),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
 
-            // Queue Cards Grid
-            if (waitingList.isEmpty && inConsultationList.isEmpty)
+            // Queue Cards List
+            if (waitingList.isEmpty)
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(60),
@@ -147,8 +209,8 @@ class DoctorQueueBoard extends ConsumerWidget {
                         Row(
                           children: [
                             Container(
-                              width: 52,
-                              height: 52,
+                              width: 54,
+                              height: 54,
                               decoration: BoxDecoration(
                                 color: AppColors.primaryLight,
                                 borderRadius: BorderRadius.circular(8),
@@ -216,7 +278,7 @@ class DoctorQueueBoard extends ConsumerWidget {
                           ],
                         ),
 
-                        // Right: [Call Patient] Action
+                        // Right: [Call Patient] Action (With Fail-Safe Instant Activation)
                         ElevatedButton.icon(
                           icon: const FaIcon(FontAwesomeIcons.stethoscope,
                               size: 13),
@@ -230,24 +292,32 @@ class DoctorQueueBoard extends ConsumerWidget {
                                 fontSize: 13, fontWeight: FontWeight.w700),
                           ),
                           onPressed: () async {
-                            // 1. Mark as IN_CONSULTATION in backend
+                            // 1. Mark as IN_CONSULTATION on backend
                             await ref
                                 .read(queueRepositoryProvider)
                                 .callPatient(item.id);
 
-                            // 2. Load Patient object
-                            final patient = await ref
+                            // 2. Fetch full patient details (with fail-safe fallback)
+                            Patient? patient = await ref
                                 .read(patientRepositoryProvider)
                                 .getPatientById(item.patientId);
 
-                            if (patient != null) {
-                              ref
-                                  .read(activeConsultationQueueItemProvider
-                                      .notifier)
-                                  .state = item;
-                              ref.read(activePatientProvider.notifier).state =
-                                  patient;
-                            }
+                            patient ??= Patient(
+                              id: item.patientId,
+                              fullName: item.patientName,
+                              mobile: item.patientMobile,
+                              dob: item.patientDob,
+                              gender: item.patientGender,
+                              createdAt: DateTime.now(),
+                            );
+
+                            // 3. Set active patient & active queue token
+                            ref
+                                .read(activeConsultationQueueItemProvider
+                                    .notifier)
+                                .state = item;
+                            ref.read(activePatientProvider.notifier).state =
+                                patient;
                           },
                         ),
                       ],
