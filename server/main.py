@@ -7,10 +7,11 @@ from database import get_db, init_db
 from models import (
     PatientCreate, MedicalProfileUpdate, MedicineCreate,
     MedicineUpdate, NameUpdate, SimpleNameCreate,
-    BatchReceive, VisitCreate, QueueCheckin, QueuePharmacyTransfer
+    BatchReceive, VisitCreate, QueueCheckin, QueuePharmacyTransfer,
+    FeeScheduleUpdate, ServiceCreate, ServiceRateUpdate, InvoiceCreate
 )
 
-app = FastAPI(title="OmniClinic EMR Local Server", version="2.1.0")
+app = FastAPI(title="OmniClinic EMR Local Server", version="2.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -119,12 +120,13 @@ def get_today_queue():
     conn = get_db()
     today_str = datetime.now().strftime("%Y-%m-%d")
 
-    # Fetch all queue entries for today with attached visit prescriptions if in pharmacy stage
+    # Fetch all queue entries for today with attached visit prescriptions and clinical data
     rows = conn.execute("""
         SELECT 
             q.*,
             v.prescriptions,
-            v.chief_complaints
+            v.chief_complaints,
+            v.clinical_data
         FROM clinic_queue q
         LEFT JOIN visits v ON q.visit_id = v.id
         WHERE q.queue_date = ? AND q.status != 'CANCELLED'
@@ -135,6 +137,7 @@ def get_today_queue():
     result = []
     for r in rows:
         prescriptions = json.loads(r["prescriptions"]) if r["prescriptions"] else []
+        clinical_data = json.loads(r["clinical_data"]) if r["clinical_data"] else {}
         result.append({
             "id": r["id"],
             "tokenNumber": r["token_number"],
@@ -147,7 +150,8 @@ def get_today_queue():
             "checkInTime": r["check_in_time"],
             "visitId": r["visit_id"],
             "prescriptions": prescriptions,
-            "chiefComplaints": r["chief_complaints"] or ""
+            "chiefComplaints": r["chief_complaints"] or "",
+            "clinicalData": clinical_data
         })
     return result
 
@@ -192,7 +196,7 @@ async def cancel_queue_entry(queue_id: int):
     return {"status": "success"}
 
 # ==========================================
-# 2. PATIENT DEMOGRAPHICS (Fixed & Added get_patient_by_id)
+# 2. PATIENT DEMOGRAPHICS
 # ==========================================
 @app.get("/api/patients")
 def get_patients():
@@ -208,7 +212,6 @@ def get_patients():
     conn.close()
     return [dict(r) for r in rows]
 
-# NEW: Direct fetch by ID (Fixes the "Call Patient" button!)
 @app.get("/api/patients/{patient_id}")
 def get_patient_by_id(patient_id: str):
     conn = get_db()
@@ -225,7 +228,6 @@ def get_patient_by_id(patient_id: str):
         raise HTTPException(status_code=404, detail="Patient not found")
     return dict(row)
 
-# UPDATED: Search now checks p.id as well
 @app.get("/api/patients/search")
 def search_patients(q: str):
     clean_q = f"%{q.strip().lower()}%"
@@ -748,3 +750,182 @@ def delete_unit(name: str):
         cursor.execute("DELETE FROM master_units WHERE name = ?", (name,))
     conn.close()
     return {"status": "success", "message": f"Unit '{name}' deleted"}
+
+# ==========================================
+# 7. FINANCIAL, BILLING & DAILY INCOME ENGINE
+# ==========================================
+
+# 1. Base Consultation Package Fee (Get active & append-only update)
+@app.get("/api/billing/fee-schedule/active")
+def get_active_consultation_fee():
+    conn = get_db()
+    row = conn.execute("""
+        SELECT * FROM clinic_fee_schedules 
+        WHERE effective_to IS NULL 
+        ORDER BY id DESC LIMIT 1
+    """).fetchone()
+    conn.close()
+    if not row:
+        return {"fee_amount": 20.00, "effective_from": datetime.now().isoformat()}
+    return dict(row)
+
+@app.post("/api/billing/fee-schedule")
+def update_consultation_fee(data: FeeScheduleUpdate):
+    conn = get_db()
+    now = datetime.now().isoformat()
+    with conn:
+        # Close previous active rate
+        conn.execute("UPDATE clinic_fee_schedules SET effective_to = ? WHERE effective_to IS NULL", (now,))
+        # Append new rate
+        conn.execute("""
+            INSERT INTO clinic_fee_schedules (fee_amount, effective_from, effective_to, reason_for_change)
+            VALUES (?, ?, NULL, ?)
+        """, (data.fee_amount, now, data.reason_for_change))
+    conn.close()
+    return {"status": "success", "new_fee": data.fee_amount}
+
+# 2. Billable Services & Consumables (With Active Rates)
+@app.get("/api/billing/services")
+def get_billable_services():
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT 
+            s.id, s.service_code, s.name, s.category,
+            r.standard_price, r.effective_from
+        FROM master_services s
+        JOIN service_rate_history r ON s.id = r.service_id AND r.effective_to IS NULL
+        ORDER BY s.name ASC
+    """).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+@app.post("/api/billing/services")
+def create_billable_service(data: ServiceCreate):
+    conn = get_db()
+    cursor = conn.cursor()
+    now = datetime.now().isoformat()
+    with conn:
+        cursor.execute("""
+            INSERT INTO master_services (service_code, name, category)
+            VALUES (?, ?, ?)
+        """, (data.service_code.strip().upper(), data.name.strip(), data.category.strip()))
+        srv_id = cursor.lastrowid
+
+        cursor.execute("""
+            INSERT INTO service_rate_history (service_id, standard_price, effective_from, effective_to)
+            VALUES (?, ?, ?, NULL)
+        """, (srv_id, data.standard_price, now))
+    conn.close()
+    return {"status": "success", "service_id": srv_id}
+
+@app.put("/api/billing/services/{service_id}/rate")
+def update_service_rate(service_id: int, data: ServiceRateUpdate):
+    conn = get_db()
+    now = datetime.now().isoformat()
+    with conn:
+        conn.execute("UPDATE service_rate_history SET effective_to = ? WHERE service_id = ? AND effective_to IS NULL", (now, service_id))
+        conn.execute("""
+            INSERT INTO service_rate_history (service_id, standard_price, effective_from, effective_to)
+            VALUES (?, ?, ?, NULL)
+        """, (service_id, data.standard_price, now))
+    conn.close()
+    return {"status": "success", "service_id": service_id, "new_price": data.standard_price}
+
+# 3. Create Immutable Invoice (Collect payment & complete visit)
+@app.post("/api/invoices")
+async def create_invoice(data: InvoiceCreate):
+    conn = get_db()
+    cursor = conn.cursor()
+    now = datetime.now().isoformat()
+    today_str = datetime.now().strftime("%Y-%m-%d")
+
+    cursor.execute("SELECT COUNT(*) FROM invoices WHERE invoice_date = ?", (today_str,))
+    count = cursor.fetchone()[0] + 1
+    invoice_id = f"INV-{today_str.replace('-', '')}-{count:03d}"
+
+    services_total = sum(item.unit_price * item.quantity for item in data.items)
+    subtotal = data.base_consultation_fee + services_total
+    grand_total = max(0.0, subtotal - data.discount_amount)
+
+    frozen_items_json = json.dumps([item.dict() for item in data.items])
+
+    with conn:
+        cursor.execute("""
+            INSERT INTO invoices (
+                id, queue_id, visit_id, patient_id, patient_name,
+                base_consultation_fee, items_json, subtotal, discount_amount,
+                grand_total, payment_method, created_at, invoice_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            invoice_id, data.queue_id, data.visit_id, data.patient_id, data.patient_name,
+            data.base_consultation_fee, frozen_items_json, subtotal, data.discount_amount,
+            grand_total, data.payment_method, now, today_str
+        ))
+
+        # Mark queue entry as COMPLETED if queue_id is provided
+        if data.queue_id:
+            cursor.execute("UPDATE clinic_queue SET status = 'COMPLETED' WHERE id = ?", (data.queue_id,))
+
+    conn.close()
+
+    # Real-time WebSocket broadcast so all connected PCs reflect the update
+    await ws_manager.broadcast({"event": "QUEUE_UPDATED", "action": "INVOICE_PAID", "invoice_id": invoice_id})
+
+    return {
+        "status": "success",
+        "invoice_id": invoice_id,
+        "grand_total": grand_total,
+        "payment_method": data.payment_method
+    }
+
+# 4. Daily Income Summary Reports
+@app.get("/api/invoices/daily-summary")
+def get_daily_income_summary(days: int = 30):
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT 
+            invoice_date,
+            COUNT(*) AS total_invoices,
+            SUM(base_consultation_fee) AS total_consultation_revenue,
+            SUM(subtotal - base_consultation_fee) AS total_procedures_revenue,
+            SUM(discount_amount) AS total_discounts,
+            SUM(grand_total) AS total_revenue,
+            SUM(CASE WHEN payment_method = 'Cash' THEN grand_total ELSE 0 END) AS cash_revenue,
+            SUM(CASE WHEN payment_method = 'Card' THEN grand_total ELSE 0 END) AS card_revenue,
+            SUM(CASE WHEN payment_method = 'Online' THEN grand_total ELSE 0 END) AS online_revenue
+        FROM invoices
+        GROUP BY invoice_date
+        ORDER BY invoice_date DESC
+        LIMIT ?
+    """, (days,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+# 5. Get Invoices for a Specific Date
+@app.get("/api/invoices/by-date")
+def get_invoices_by_date(date: str):
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT * FROM invoices 
+        WHERE invoice_date = ? 
+        ORDER BY created_at DESC
+    """, (date,)).fetchall()
+    conn.close()
+
+    result = []
+    for r in rows:
+        d = dict(r)
+        d["items"] = json.loads(d["items_json"])
+        result.append(d)
+    return result
+
+@app.get("/api/invoices/{invoice_id}")
+def get_single_invoice(invoice_id: str):
+    conn = get_db()
+    row = conn.execute("SELECT * FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    d = dict(row)
+    d["items"] = json.loads(d["items_json"])
+    return d

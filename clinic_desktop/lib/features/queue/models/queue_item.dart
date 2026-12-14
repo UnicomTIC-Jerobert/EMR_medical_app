@@ -14,6 +14,8 @@ class QueueItem {
   final String? visitId;
   final List<PrescriptionItem> prescriptions;
   final String chiefComplaints;
+  final Map<String, dynamic>
+      clinicalData; // Added: carries vitals & doctor-tagged procedures
 
   const QueueItem({
     required this.id,
@@ -28,6 +30,7 @@ class QueueItem {
     this.visitId,
     this.prescriptions = const [],
     this.chiefComplaints = '',
+    this.clinicalData = const {},
   });
 
   bool get isWaiting => status == 'WAITING';
@@ -78,6 +81,9 @@ class QueueItem {
       visitId: json['visitId']?.toString(),
       prescriptions: presList,
       chiefComplaints: json['chiefComplaints']?.toString() ?? '',
+      clinicalData: json['clinicalData'] != null && json['clinicalData'] is Map
+          ? Map<String, dynamic>.from(json['clinicalData'] as Map)
+          : const {},
     );
   }
 }

@@ -1,4 +1,5 @@
 // lib/features/consultation/presentation/consultation_view.dart
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -10,9 +11,10 @@ import '../../inventory/models/medicine.dart';
 import '../models/visit_models.dart';
 import 'prescription_pdf_dialog.dart';
 import '../data/visit_repository.dart';
-// OPD Queue Imports
 import '../../queue/data/queue_repository.dart';
 import '../../queue/presentation/queue_providers.dart';
+import '../../billing/presentation/billing_providers.dart';
+import '../../billing/models/billing_models.dart';
 
 class PrescriptionRowState {
   final String id;
@@ -20,7 +22,7 @@ class PrescriptionRowState {
   final TextEditingController dosageController;
   final TextEditingController durationController;
   final TextEditingController instructionsController;
-  Medicine? selectedMedicine; // null means Outside Non-Inventory Medicine
+  Medicine? selectedMedicine;
   String frequency;
 
   PrescriptionRowState({
@@ -73,7 +75,7 @@ class ConsultationView extends ConsumerStatefulWidget {
 }
 
 class _ConsultationViewState extends ConsumerState<ConsultationView> {
-  DateTime _consultationDate = DateTime.now(); // Date Selection
+  DateTime _consultationDate = DateTime.now();
 
   final _bpController = TextEditingController(text: '120/80');
   final _pulseController = TextEditingController(text: '72');
@@ -84,6 +86,9 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
 
   final List<CustomParamState> _customParams = [];
   final List<PrescriptionRowState> _rows = [];
+
+  // DOCTOR'S TAGGED BILLABLE SERVICES / PROCEDURES
+  final List<BillableService> _selectedServices = [];
 
   bool _isSaving = false;
 
@@ -163,6 +168,16 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
     }
   }
 
+  void _toggleService(BillableService srv) {
+    setState(() {
+      if (_selectedServices.any((s) => s.id == srv.id)) {
+        _selectedServices.removeWhere((s) => s.id == srv.id);
+      } else {
+        _selectedServices.add(srv);
+      }
+    });
+  }
+
   Future<void> _handleFinalize() async {
     for (var r in _rows) {
       if (r.medicineController.text.trim().isEmpty) {
@@ -188,6 +203,20 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
         }
       }
 
+      // Encode doctor's recommended procedures into JSON
+      if (_selectedServices.isNotEmpty) {
+        customNotesMap['billable_services'] = jsonEncode(
+          _selectedServices
+              .map((s) => {
+                    'service_id': s.id,
+                    'service_name': s.name,
+                    'unit_price': s.standardPrice,
+                    'quantity': 1,
+                  })
+              .toList(),
+        );
+      }
+
       final clinicalData = ClinicalData(
         bp: _bpController.text.trim(),
         pulse: _pulseController.text.trim(),
@@ -202,7 +231,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
         final cleanName = r.medicineController.text.trim();
         return PrescriptionItem(
           id: r.id,
-          medicineId: r.selectedMedicine?.id ?? 0, // 0 for Outside Medicines
+          medicineId: r.selectedMedicine?.id ?? 0,
           medicineName: isExternal && !cleanName.contains("(Outside)")
               ? "$cleanName (Outside)"
               : cleanName,
@@ -226,7 +255,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
             prescriptions: presItems,
           );
 
-      // 2. OPD QUEUE LIFECYCLE: If this consultation was called from today's queue, transition to PHARMACY_PENDING
+      // 2. OPD QUEUE LIFECYCLE: Transition to PHARMACY_PENDING
       final activeQueueItem = ref.read(activeConsultationQueueItemProvider);
       if (activeQueueItem != null) {
         await ref
@@ -238,7 +267,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
       // 3. Refresh inventory cache
       await ref.read(medicineRepositoryProvider).loadFromDatabase();
 
-      // 4. Show Native PDF Preview & Direct Print Dialog
+      // 4. Show Native PDF Preview Dialog
       if (mounted) {
         await showDialog(
           context: context,
@@ -252,7 +281,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
           ),
         );
 
-        // 5. Clear consultation session after dialog closes
+        // 5. Clear consultation session
         widget.onFinalized();
       }
     } catch (e) {
@@ -273,13 +302,12 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
   Widget build(BuildContext context) {
     final formattedDate =
         DateFormat('EEEE, dd MMMM yyyy').format(_consultationDate);
+    final servicesAsync = ref.watch(billableServicesProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ==========================================
         // 1. CONSULTATION DATE SELECTION BAR
-        // ==========================================
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           margin: const EdgeInsets.only(bottom: 20),
@@ -321,9 +349,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
           ),
         ),
 
-        // ==========================================
-        // 2. VITALS & DYNAMIC OBSERVATIONS (NoSQL)
-        // ==========================================
+        // 2. VITALS & DYNAMIC OBSERVATIONS
         _buildCard(
           title: "Vitals & Dynamic Clinical Observations (NoSQL)",
           icon: FontAwesomeIcons.heartPulse,
@@ -426,9 +452,64 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
 
         const SizedBox(height: 20),
 
-        // ==========================================
-        // 3. DYNAMIC PRESCRIPTION TABLE (Supports Outside Medicines)
-        // ==========================================
+        // 3. CLINICAL PROCEDURES & BILLABLE SUPPLIES ADMINISTERED
+        _buildCard(
+          title: "Procedures & Consumables Administered in Room",
+          icon: FontAwesomeIcons.syringe,
+          iconColor: const Color(0xFF7E22CE),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                "Tag billable procedures or supplies performed during this visit. They will transfer directly to the checkout counter:",
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 12),
+              servicesAsync.when(
+                data: (services) {
+                  if (services.isEmpty) {
+                    return const Text(
+                      "No procedures registered yet. Add them in Pricing & Services catalog.",
+                      style:
+                          TextStyle(fontSize: 12, color: AppColors.textMuted),
+                    );
+                  }
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: services.map((s) {
+                      final isSelected =
+                          _selectedServices.any((item) => item.id == s.id);
+                      return FilterChip(
+                        selected: isSelected,
+                        label: Text(
+                          "${s.name} (\$${s.standardPrice.toStringAsFixed(2)})",
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight:
+                                isSelected ? FontWeight.w700 : FontWeight.w500,
+                            color:
+                                isSelected ? Colors.white : AppColors.textMain,
+                          ),
+                        ),
+                        selectedColor: const Color(0xFF7E22CE),
+                        checkmarkColor: Colors.white,
+                        onSelected: (_) => _toggleService(s),
+                      );
+                    }).toList(),
+                  );
+                },
+                loading: () => const LinearProgressIndicator(),
+                error: (e, _) => Text("Failed to load services: $e",
+                    style: const TextStyle(color: Colors.red, fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 20),
+
+        // 4. DYNAMIC PRESCRIPTION TABLE
         _buildCard(
           title:
               "Prescription Items (In-Clinic Stock & Outside Non-Inventory Medicines)",
@@ -490,7 +571,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 1. Medicine Autocomplete (Supports Outside Typing)
+                      // Medicine Autocomplete
                       Expanded(
                         flex: 4,
                         child: Autocomplete<Medicine>(
@@ -515,8 +596,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                               if (row.selectedMedicine != null &&
                                   ctrl.text.trim() !=
                                       row.selectedMedicine!.brandName) {
-                                row.selectedMedicine =
-                                    null; // Unbind from inventory if doctor edits text
+                                row.selectedMedicine = null;
                               }
                               row.medicineController.text = ctrl.text;
                               setState(() {});
@@ -604,7 +684,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                       ),
                       const SizedBox(width: 8),
 
-                      // 2. Dosage
+                      // Dosage
                       Expanded(
                         flex: 2,
                         child: TextField(
@@ -615,7 +695,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                       ),
                       const SizedBox(width: 8),
 
-                      // 3. Frequency
+                      // Frequency
                       Expanded(
                         flex: 2,
                         child: DropdownButtonFormField<String>(
@@ -638,7 +718,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                       ),
                       const SizedBox(width: 8),
 
-                      // 4. Days
+                      // Days
                       Expanded(
                         flex: 1,
                         child: TextField(
@@ -649,7 +729,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                       ),
                       const SizedBox(width: 8),
 
-                      // 5. Instructions
+                      // Instructions
                       Expanded(
                         flex: 3,
                         child: TextField(
@@ -660,7 +740,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
                       ),
                       const SizedBox(width: 8),
 
-                      // 6. Delete Row Button
+                      // Delete Row
                       SizedBox(
                         width: 44,
                         child: IconButton(
@@ -681,7 +761,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
 
         const SizedBox(height: 20),
 
-        // Action Bar
+        // Action Bar - Cleaned up to right-align Finalize button
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -690,13 +770,8 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
             border: Border.all(color: AppColors.border),
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              OutlinedButton.icon(
-                icon: const FaIcon(FontAwesomeIcons.plus, size: 11),
-                label: const Text("Add Another Medicine"),
-                onPressed: _addPrescriptionRow,
-              ),
               ElevatedButton.icon(
                 icon: _isSaving
                     ? const SizedBox(

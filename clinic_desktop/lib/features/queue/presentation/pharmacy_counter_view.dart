@@ -1,4 +1,5 @@
 // lib/features/queue/presentation/pharmacy_counter_view.dart
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -7,7 +8,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../consultation/presentation/prescription_pdf_dialog.dart';
 import '../../consultation/models/visit_models.dart';
 import '../../patients/data/patient_repository.dart';
-import '../data/queue_repository.dart';
+import '../../billing/models/billing_models.dart';
+import '../../billing/presentation/checkout_dialog.dart';
 import '../models/queue_item.dart';
 import 'queue_providers.dart';
 
@@ -266,7 +268,7 @@ class _PharmacyCounterViewState extends ConsumerState<PharmacyCounterView> {
                     ],
                   ),
 
-                  // Actions: [Reprint] & [Dispense & Complete]
+                  // Actions: [Reprint] & [Collect Payment & Dispense]
                   Row(
                     children: [
                       OutlinedButton.icon(
@@ -298,34 +300,53 @@ class _PharmacyCounterViewState extends ConsumerState<PharmacyCounterView> {
                       ),
                       const SizedBox(width: 8),
 
-                      // FIXED BUTTON: Added instant ref.invalidate(todayQueueProvider)
+                      // Launches the CheckoutDialog with doctor-tagged procedures preloaded
                       ElevatedButton.icon(
-                        icon: const FaIcon(FontAwesomeIcons.circleCheck,
-                            size: 12),
-                        label: const Text("Dispense & Complete"),
+                        icon: const FaIcon(FontAwesomeIcons.fileInvoiceDollar,
+                            size: 13),
+                        label: const Text("Collect & Dispense"),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.success,
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 10),
                         ),
-                        onPressed: () async {
-                          // 1. Update status on backend
-                          await ref
-                              .read(queueRepositoryProvider)
-                              .completeDispensing(item.id);
-
-                          // 2. Instantly invalidate cache so entry disappears immediately!
-                          ref.invalidate(todayQueueProvider);
-
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                    "Medicines dispensed to ${item.patientName}! Visit closed."),
-                                backgroundColor: AppColors.success,
-                              ),
-                            );
+                        onPressed: () {
+                          // Extract doctor-ordered procedures from clinicalData
+                          List<InvoiceItem> preloadedServices = [];
+                          if (item.clinicalData.isNotEmpty) {
+                            final customNotes =
+                                item.clinicalData['customNotes'];
+                            if (customNotes is Map &&
+                                customNotes.containsKey('billable_services')) {
+                              try {
+                                final raw = customNotes['billable_services'];
+                                final decoded = (raw is String
+                                    ? jsonDecode(raw)
+                                    : raw) as List;
+                                preloadedServices = decoded
+                                    .map((e) => InvoiceItem(
+                                          serviceId: e['service_id'] as int?,
+                                          serviceName:
+                                              e['service_name'] as String? ??
+                                                  '',
+                                          unitPrice: (e['unit_price'] as num?)
+                                                  ?.toDouble() ??
+                                              0.0,
+                                          quantity:
+                                              (e['quantity'] as int?) ?? 1,
+                                        ))
+                                    .toList();
+                              } catch (_) {}
+                            }
                           }
+
+                          showDialog(
+                            context: context,
+                            builder: (_) => CheckoutDialog(
+                              queueItem: item,
+                              preloadedServices: preloadedServices,
+                            ),
+                          );
                         },
                       ),
                     ],
@@ -498,7 +519,7 @@ class _PharmacyCounterViewState extends ConsumerState<PharmacyCounterView> {
                             decoration: BoxDecoration(
                                 color: AppColors.successBg,
                                 borderRadius: BorderRadius.circular(4)),
-                            child: const Text("DISPENSED & CLOSED",
+                            child: const Text("BILLED & CLOSED",
                                 style: TextStyle(
                                     fontSize: 9.5,
                                     fontWeight: FontWeight.bold,

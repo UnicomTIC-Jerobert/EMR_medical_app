@@ -80,3 +80,35 @@ class QueueCheckin(BaseModel):
 
 class QueuePharmacyTransfer(BaseModel):
     visit_id: str
+
+# ==========================================
+# FINANCIAL & BILLING MODELS
+# ==========================================
+class FeeScheduleUpdate(BaseModel):
+    fee_amount: float
+    reason_for_change: str
+
+class ServiceCreate(BaseModel):
+    service_code: str
+    name: str
+    category: str
+    standard_price: float
+
+class ServiceRateUpdate(BaseModel):
+    standard_price: float
+
+class InvoiceItem(BaseModel):
+    service_id: Optional[int] = None
+    service_name: str
+    unit_price: float
+    quantity: int = 1
+
+class InvoiceCreate(BaseModel):
+    queue_id: Optional[int] = None
+    visit_id: str
+    patient_id: str
+    patient_name: str
+    base_consultation_fee: float
+    items: List[InvoiceItem] = []
+    discount_amount: float = 0.0
+    payment_method: str = "Cash" # 'Cash', 'Card', 'Online'

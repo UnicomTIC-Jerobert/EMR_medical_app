@@ -132,7 +132,7 @@ def init_db():
             );
         """)
 
-        # 10. NEW: Clinical OPD Queue Table (Tokens, Daily Flow, Status Transitions)
+        # 10. Clinical OPD Queue Table
         conn.execute("""
             CREATE TABLE IF NOT EXISTS clinic_queue (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -146,6 +146,62 @@ def init_db():
                 check_in_time TEXT NOT NULL,
                 queue_date TEXT NOT NULL, -- YYYY-MM-DD for daily token reset
                 visit_id TEXT,
+                FOREIGN KEY (patient_id) REFERENCES patients (id)
+            );
+        """)
+
+        # ==========================================
+        # 11. FINANCIAL & BILLING ENGINE TABLES
+        # ==========================================
+        # Consultation Package Fee Rate Schedule (Versioned & Audited)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS clinic_fee_schedules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fee_amount REAL NOT NULL,
+                effective_from TEXT NOT NULL,
+                effective_to TEXT, -- NULL means currently active
+                reason_for_change TEXT NOT NULL
+            );
+        """)
+
+        # Master Services & Consumables Catalog (Procedures, Masks, Tests)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS master_services (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                service_code TEXT UNIQUE NOT NULL,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL -- 'Procedure', 'Consumable', 'Diagnostic'
+            );
+        """)
+
+        # Versioned Rates for Services (Append-only pricing history)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS service_rate_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                service_id INTEGER NOT NULL,
+                standard_price REAL NOT NULL,
+                effective_from TEXT NOT NULL,
+                effective_to TEXT, -- NULL means currently active
+                FOREIGN KEY (service_id) REFERENCES master_services (id) ON DELETE CASCADE
+            );
+        """)
+
+        # Immutable Invoices Ledger
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS invoices (
+                id TEXT PRIMARY KEY,
+                queue_id INTEGER,
+                visit_id TEXT NOT NULL,
+                patient_id TEXT NOT NULL,
+                patient_name TEXT NOT NULL,
+                base_consultation_fee REAL NOT NULL,
+                items_json TEXT NOT NULL, -- Frozen snapshot of services & consumables
+                subtotal REAL NOT NULL,
+                discount_amount REAL NOT NULL DEFAULT 0.0,
+                grand_total REAL NOT NULL,
+                payment_method TEXT NOT NULL, -- 'Cash', 'Card', 'Online'
+                created_at TEXT NOT NULL,
+                invoice_date TEXT NOT NULL, -- YYYY-MM-DD for fast daily revenue queries
                 FOREIGN KEY (patient_id) REFERENCES patients (id)
             );
         """)
@@ -194,6 +250,38 @@ def _seed_initial_data(conn: sqlite3.Connection):
         ]
         for s in symptoms:
             cursor.execute("INSERT OR IGNORE INTO master_symptoms (name) VALUES (?)", (s,))
+
+    # Seed Default Consultation Fee Schedule ($20.00 base package)
+    cursor.execute("SELECT COUNT(*) FROM clinic_fee_schedules")
+    if cursor.fetchone()[0] == 0:
+        now = datetime.now().isoformat()
+        cursor.execute("""
+            INSERT INTO clinic_fee_schedules (fee_amount, effective_from, effective_to, reason_for_change)
+            VALUES (20.00, ?, NULL, 'Initial clinic fee schedule')
+        """, (now,))
+
+    # Seed Master Billable Services & Initial Versioned Rates
+    cursor.execute("SELECT COUNT(*) FROM master_services")
+    if cursor.fetchone()[0] == 0:
+        now = datetime.now().isoformat()
+        default_services = [
+            ("SRV-NEB", "Nebulization Treatment", "Procedure", 10.00),
+            ("SRV-MASK", "Surgical Mask / PPE", "Consumable", 2.00),
+            ("SRV-DRESS", "Wound Dressing / Bandage", "Procedure", 15.00),
+            ("SRV-GLUCOSE", "Random Blood Sugar Test", "Diagnostic", 5.00),
+            ("SRV-INJ", "Intramuscular Injection", "Procedure", 5.00),
+        ]
+        for code, name, cat, price in default_services:
+            cursor.execute("""
+                INSERT INTO master_services (service_code, name, category)
+                VALUES (?, ?, ?)
+            """, (code, name, cat))
+            srv_id = cursor.lastrowid
+
+            cursor.execute("""
+                INSERT INTO service_rate_history (service_id, standard_price, effective_from, effective_to)
+                VALUES (?, ?, ?, NULL)
+            """, (srv_id, price, now))
 
     # Seed Sample Patients
     cursor.execute("SELECT COUNT(*) FROM patients")

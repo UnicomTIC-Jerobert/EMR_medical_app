@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'core/theme/app_theme.dart';
-import 'features/patients/presentation/patient_search_bar.dart';
 import 'features/patients/presentation/active_patient_banner.dart';
 import 'features/patients/presentation/patient_providers.dart';
 import 'features/patients/presentation/patients_view.dart';
@@ -12,6 +11,8 @@ import 'features/inventory/presentation/inventory_view.dart';
 import 'features/queue/presentation/doctor_queue_board.dart';
 import 'features/queue/presentation/pharmacy_counter_view.dart';
 import 'features/queue/presentation/queue_providers.dart';
+import 'features/billing/presentation/financials_view.dart';
+import 'features/billing/presentation/pricing_services_view.dart';
 import 'core/network/server_settings_dialog.dart';
 
 class MainShellLayout extends ConsumerStatefulWidget {
@@ -22,7 +23,7 @@ class MainShellLayout extends ConsumerStatefulWidget {
 }
 
 class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
-  // 0 = Consultation, 1 = Patients & Check-in, 2 = Pharmacy Counter, 3 = Inventory
+  // 0 = Consultation, 1 = Patients & Check-in, 2 = Pharmacy Counter, 3 = Inventory, 4 = Financials, 5 = Pricing & Services
   int _activeNavIndex = 0;
 
   @override
@@ -67,13 +68,16 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                 ),
                 const SizedBox(height: 16),
 
-                // 4 Dedicated Clinical OPD Tabs
+                // 6 Dedicated Clinical & Administrative Tabs
                 _buildNavItem(0, FontAwesomeIcons.userDoctor, "Consultation"),
                 _buildNavItem(1, FontAwesomeIcons.users, "Patients & Check-in"),
                 _buildNavItem(
                     2, FontAwesomeIcons.boxesPacking, "Pharmacy Counter"),
                 _buildNavItem(
                     3, FontAwesomeIcons.prescriptionBottleMedical, "Inventory"),
+                _buildNavItem(
+                    4, FontAwesomeIcons.fileInvoiceDollar, "Financials"),
+                _buildNavItem(5, FontAwesomeIcons.tags, "Pricing & Services"),
 
                 const Spacer(),
 
@@ -165,11 +169,21 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
   Widget _buildTopHeader() {
     switch (_activeNavIndex) {
       case 0:
-        // CONSULTATION TAB (Doctor)
+        // CONSULTATION TAB (Doctor) - Consistent title bar matching other tabs
         return const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            PatientSearchBar(),
+            Row(
+              children: [
+                FaIcon(FontAwesomeIcons.userDoctor,
+                    size: 16, color: AppColors.primary),
+                SizedBox(width: 10),
+                Text(
+                  "Consultation",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
             Row(
               children: [
                 Icon(Icons.circle, size: 10, color: AppColors.success),
@@ -265,6 +279,60 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
           ],
         );
 
+      case 4:
+        // FINANCIALS TAB (Revenue & Collections)
+        return const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                FaIcon(FontAwesomeIcons.fileInvoiceDollar,
+                    size: 16, color: AppColors.success),
+                SizedBox(width: 10),
+                Text(
+                  "Financial Reports & Daily Ledger",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Icon(Icons.lock_outline, size: 16, color: AppColors.textMuted),
+                SizedBox(width: 6),
+                Text("Collections Accounting",
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ],
+            ),
+          ],
+        );
+
+      case 5:
+        // PRICING & SERVICES (Master Configuration)
+        return const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                FaIcon(FontAwesomeIcons.tags,
+                    size: 16, color: Color(0xFF0D9488)),
+                SizedBox(width: 10),
+                Text(
+                  "Fees & Services Pricing Catalog",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Icon(Icons.tune, size: 16, color: AppColors.textMuted),
+                SizedBox(width: 6),
+                Text("Master Configuration",
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ],
+            ),
+          ],
+        );
+
       default:
         return const SizedBox();
     }
@@ -273,9 +341,6 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
   Widget _buildActiveView(activePatient) {
     switch (_activeNavIndex) {
       case 0:
-        // DOCTOR WORKSTATION:
-        // If a patient is called into consultation, show their Form.
-        // If doctor is waiting for the next patient, show the Live Queue Board directly!
         if (activePatient != null) {
           return ListView(
             children: [
@@ -297,7 +362,6 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
         }
 
       case 1:
-        // RECEPTION DESK: Patient directory with [+ Check In] button
         return PatientsView(
           onStartConsultation: () {
             setState(() => _activeNavIndex = 0);
@@ -305,12 +369,16 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
         );
 
       case 2:
-        // PHARMACY COLLECTION COUNTER: Review meds & dispense
         return const PharmacyCounterView();
 
       case 3:
-        // INVENTORY: Catalog & Expiry Tracker
         return const InventoryView();
+
+      case 4:
+        return const FinancialsView();
+
+      case 5:
+        return const PricingServicesView();
 
       default:
         return const SizedBox();
