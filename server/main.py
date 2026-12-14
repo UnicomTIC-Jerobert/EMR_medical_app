@@ -11,7 +11,7 @@ from models import (
     FeeScheduleUpdate, ServiceCreate, ServiceRateUpdate, InvoiceCreate
 )
 
-app = FastAPI(title="OmniClinic EMR Local Server", version="2.2.0")
+app = FastAPI(title="OmniClinic EMR Local Server", version="2.3.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -766,7 +766,7 @@ def get_active_consultation_fee():
     """).fetchone()
     conn.close()
     if not row:
-        return {"fee_amount": 20.00, "effective_from": datetime.now().isoformat()}
+        return {"fee_amount": 1500.00, "effective_from": datetime.now().isoformat()}
     return dict(row)
 
 @app.post("/api/billing/fee-schedule")
@@ -783,6 +783,17 @@ def update_consultation_fee(data: FeeScheduleUpdate):
         """, (data.fee_amount, now, data.reason_for_change))
     conn.close()
     return {"status": "success", "new_fee": data.fee_amount}
+
+# Revision History for Base Consultation Fee Schedule
+@app.get("/api/billing/fee-schedule/history")
+def get_consultation_fee_history():
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT * FROM clinic_fee_schedules 
+        ORDER BY id DESC
+    """).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
 
 # 2. Billable Services & Consumables (With Active Rates)
 @app.get("/api/billing/services")
@@ -830,6 +841,18 @@ def update_service_rate(service_id: int, data: ServiceRateUpdate):
         """, (service_id, data.standard_price, now))
     conn.close()
     return {"status": "success", "service_id": service_id, "new_price": data.standard_price}
+
+# Revision History for a Specific Billable Service Rate
+@app.get("/api/billing/services/{service_id}/history")
+def get_service_rate_history(service_id: int):
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT * FROM service_rate_history 
+        WHERE service_id = ? 
+        ORDER BY id DESC
+    """, (service_id,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
 
 # 3. Create Immutable Invoice (Collect payment & complete visit)
 @app.post("/api/invoices")

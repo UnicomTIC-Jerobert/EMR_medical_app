@@ -349,105 +349,156 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
           ),
         ),
 
-        // 2. VITALS & DYNAMIC OBSERVATIONS
-        _buildCard(
-          title: "Vitals & Dynamic Clinical Observations (NoSQL)",
-          icon: FontAwesomeIcons.heartPulse,
-          iconColor: AppColors.danger,
-          trailing: OutlinedButton.icon(
-            icon: const FaIcon(FontAwesomeIcons.plus, size: 10),
-            label: const Text("Add Custom Field"),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              textStyle: const TextStyle(fontSize: 12),
-            ),
-            onPressed: _addCustomParam,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                      child: _buildVitalInput(
-                          "BP (mmHg)", _bpController, "120/80")),
-                  const SizedBox(width: 12),
-                  Expanded(
-                      child: _buildVitalInput(
-                          "Pulse (bpm)", _pulseController, "72")),
-                  const SizedBox(width: 12),
-                  Expanded(
-                      child: _buildVitalInput(
-                          "Temp (°F)", _tempController, "98.4")),
-                  const SizedBox(width: 12),
-                  Expanded(
-                      child: _buildVitalInput(
-                          "Weight (kg)", _weightController, "70")),
-                  const SizedBox(width: 12),
-                  Expanded(
-                      child:
-                          _buildVitalInput("SpO2 (%)", _spo2Controller, "99")),
-                ],
+        // 2. SEPARATE LEFT & RIGHT: CHIEF COMPLAINTS (LEFT) VS VITALS & DYNAMIC FIELDS (RIGHT)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // LEFT CARD: Spacious Chief Complaints & Clinical Findings Textarea
+            Expanded(
+              flex: 5,
+              child: _buildCard(
+                title: "Chief Complaints, Clinical History & Findings",
+                icon: FontAwesomeIcons.clipboardUser,
+                iconColor: AppColors.primary,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      "Enter patient symptoms, history of presenting illness, examination findings, and provisional diagnosis:",
+                      style:
+                          TextStyle(fontSize: 12, color: AppColors.textMuted),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _complaintsController,
+                      minLines: 8,
+                      maxLines: 12,
+                      decoration: const InputDecoration(
+                        hintText:
+                            "e.g. Patient presents with high-grade fever, sore throat and body ache for 3 days.\nOn examination: Pharyngeal congestion (+), chest clear, abdomen soft...",
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              if (_customParams.isNotEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12.0),
-                  child: Divider(color: AppColors.border),
+            ),
+
+            const SizedBox(width: 16),
+
+            // RIGHT CARD: Vitals & Custom Clinical Parameters Grid
+            Expanded(
+              flex: 5,
+              child: _buildCard(
+                title: "Vitals & Dynamic Observations (NoSQL)",
+                icon: FontAwesomeIcons.heartPulse,
+                iconColor: AppColors.danger,
+                trailing: OutlinedButton.icon(
+                  icon: const FaIcon(FontAwesomeIcons.plus, size: 10),
+                  label: const Text("Custom Field"),
+                  style: OutlinedButton.styleFrom(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    textStyle: const TextStyle(fontSize: 11.5),
+                  ),
+                  onPressed: _addCustomParam,
                 ),
-                const Text(
-                  "Custom Specialty Fields (Stored in SQLite JSON column):",
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textMuted),
-                ),
-                const SizedBox(height: 8),
-                ..._customParams.asMap().entries.map((entry) {
-                  final idx = entry.key;
-                  final item = entry.value;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 8.0),
-                    child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Grid Row 1: BP & Pulse
+                    Row(
                       children: [
-                        SizedBox(
-                          width: 220,
-                          child: TextField(
-                            controller: item.keyController,
-                            decoration: const InputDecoration(
-                                hintText: "Field Name (e.g. Fasting Sugar)"),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
                         Expanded(
-                          child: TextField(
-                            controller: item.valueController,
-                            decoration: const InputDecoration(
-                                hintText: "Value (e.g. 115 mg/dL)"),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          icon: const FaIcon(FontAwesomeIcons.trashCan,
-                              size: 14, color: AppColors.danger),
-                          onPressed: () => _removeCustomParam(idx),
-                        ),
+                            child: _buildVitalInput(
+                                "BP (mmHg)", _bpController, "120/80")),
+                        const SizedBox(width: 12),
+                        Expanded(
+                            child: _buildVitalInput(
+                                "Pulse (bpm)", _pulseController, "72")),
                       ],
                     ),
-                  );
-                }),
-              ],
-              const SizedBox(height: 14),
-              TextField(
-                controller: _complaintsController,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: "Chief Complaints & Clinical Findings",
-                  hintText:
-                      "e.g. Patient presents with high fever, sore throat for 3 days...",
+                    const SizedBox(height: 10),
+
+                    // Grid Row 2: Temp & SpO2
+                    Row(
+                      children: [
+                        Expanded(
+                            child: _buildVitalInput(
+                                "Temp (°F)", _tempController, "98.4")),
+                        const SizedBox(width: 12),
+                        Expanded(
+                            child: _buildVitalInput(
+                                "SpO2 (%)", _spo2Controller, "99")),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Grid Row 3: Weight
+                    Row(
+                      children: [
+                        Expanded(
+                            child: _buildVitalInput(
+                                "Weight (kg)", _weightController, "70")),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                            child: SizedBox()), // Balances row layout
+                      ],
+                    ),
+
+                    // Dynamic Custom Specialty Fields (SQLite JSON)
+                    if (_customParams.isNotEmpty) ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12.0),
+                        child: Divider(color: AppColors.border),
+                      ),
+                      const Text(
+                        "Custom Specialty Fields:",
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textMuted),
+                      ),
+                      const SizedBox(height: 8),
+                      ..._customParams.asMap().entries.map((entry) {
+                        final idx = entry.key;
+                        final item = entry.value;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8.0),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 140,
+                                child: TextField(
+                                  controller: item.keyController,
+                                  decoration: const InputDecoration(
+                                      hintText: "Field (e.g. Sugar)"),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: item.valueController,
+                                  decoration: const InputDecoration(
+                                      hintText: "Value (e.g. 110 mg/dL)"),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              IconButton(
+                                icon: const FaIcon(FontAwesomeIcons.trashCan,
+                                    size: 13, color: AppColors.danger),
+                                onPressed: () => _removeCustomParam(idx),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
 
         const SizedBox(height: 20),
@@ -761,7 +812,7 @@ class _ConsultationViewState extends ConsumerState<ConsultationView> {
 
         const SizedBox(height: 20),
 
-        // Action Bar - Cleaned up to right-align Finalize button
+        // Action Bar - Right-aligned Finalize Button
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(

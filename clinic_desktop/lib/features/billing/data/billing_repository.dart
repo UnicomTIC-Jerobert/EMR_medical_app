@@ -13,11 +13,13 @@ class BillingRepository {
 
   BillingRepository(this._client);
 
+  /// Fetches the currently active base consultation package fee (in LKR)
   Future<double> getActiveConsultationFee() async {
     final res = await _client.dio.get('/api/billing/fee-schedule/active');
-    return (res.data['fee_amount'] as num?)?.toDouble() ?? 20.0;
+    return (res.data['fee_amount'] as num?)?.toDouble() ?? 1500.0;
   }
 
+  /// Appends a new versioned consultation package rate schedule
   Future<void> updateConsultationFee(double newFee, String reason) async {
     await _client.dio.post('/api/billing/fee-schedule', data: {
       'fee_amount': newFee,
@@ -25,12 +27,20 @@ class BillingRepository {
     });
   }
 
+  /// Fetches the audit-proof revision history for the consultation fee schedule
+  Future<List<Map<String, dynamic>>> getConsultationFeeHistory() async {
+    final res = await _client.dio.get('/api/billing/fee-schedule/history');
+    return List<Map<String, dynamic>>.from(res.data);
+  }
+
+  /// Fetches all active billable procedures, consumables, and diagnostics
   Future<List<BillableService>> getBillableServices() async {
     final res = await _client.dio.get('/api/billing/services');
     final list = res.data as List;
     return list.map((e) => BillableService.fromJson(e)).toList();
   }
 
+  /// Registers a new billable service with initial standard rate
   Future<void> createBillableService(
       String code, String name, String category, double price) async {
     await _client.dio.post('/api/billing/services', data: {
@@ -41,12 +51,22 @@ class BillingRepository {
     });
   }
 
+  /// Appends a new versioned rate for a specific service without altering past invoices
   Future<void> updateServiceRate(int serviceId, double newPrice) async {
     await _client.dio.put('/api/billing/services/$serviceId/rate', data: {
       'standard_price': newPrice,
     });
   }
 
+  /// Fetches the complete price revision history for a specific billable service
+  Future<List<Map<String, dynamic>>> getServiceRateHistory(
+      int serviceId) async {
+    final res =
+        await _client.dio.get('/api/billing/services/$serviceId/history');
+    return List<Map<String, dynamic>>.from(res.data);
+  }
+
+  /// Generates an immutable invoice snapshot upon checkout at the counter
   Future<Map<String, dynamic>> createInvoice({
     int? queueId,
     required String visitId,
@@ -70,6 +90,7 @@ class BillingRepository {
     return res.data;
   }
 
+  /// Aggregates daily collections and financial closures for the financial ledger
   Future<List<DailyIncomeSummary>> getDailyIncomeSummary(
       {int days = 30}) async {
     final res = await _client.dio
@@ -78,6 +99,7 @@ class BillingRepository {
     return list.map((e) => DailyIncomeSummary.fromJson(e)).toList();
   }
 
+  /// Retrieves all itemized invoices recorded for a specific date (YYYY-MM-DD)
   Future<List<Invoice>> getInvoicesByDate(String yyyyMmDd) async {
     final res = await _client.dio
         .get('/api/invoices/by-date', queryParameters: {'date': yyyyMmDd});
