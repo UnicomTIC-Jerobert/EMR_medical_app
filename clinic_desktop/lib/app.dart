@@ -13,6 +13,7 @@ import 'features/queue/presentation/pharmacy_counter_view.dart';
 import 'features/queue/presentation/queue_providers.dart';
 import 'features/billing/presentation/financials_view.dart';
 import 'features/billing/presentation/pricing_services_view.dart';
+import 'features/settings/presentation/settings_view.dart';
 import 'core/network/server_settings_dialog.dart';
 
 class MainShellLayout extends ConsumerStatefulWidget {
@@ -23,7 +24,7 @@ class MainShellLayout extends ConsumerStatefulWidget {
 }
 
 class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
-  // 0 = Consultation, 1 = Patients & Check-in, 2 = Pharmacy Counter, 3 = Inventory, 4 = Financials, 5 = Pricing & Services
+  // 0 = Consultation, 1 = Patients & Check-in, 2 = Pharmacy Counter, 3 = Inventory, 4 = Financials, 5 = Pricing & Services, 6 = Settings
   int _activeNavIndex = 0;
 
   @override
@@ -68,7 +69,7 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                 ),
                 const SizedBox(height: 16),
 
-                // 6 Dedicated Clinical & Administrative Tabs
+                // Clinical & Administrative Tabs
                 _buildNavItem(0, FontAwesomeIcons.userDoctor, "Consultation"),
                 _buildNavItem(1, FontAwesomeIcons.users, "Patients & Check-in"),
                 _buildNavItem(
@@ -81,7 +82,11 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
 
                 const Spacer(),
 
-                // Interactive Server Connection Button at bottom of sidebar
+                // Dedicated Settings Nav Item at bottom of sidebar
+                _buildNavItem(6, FontAwesomeIcons.gear, "Settings"),
+                const SizedBox(height: 8),
+
+                // Interactive Server Connection Button
                 InkWell(
                   onTap: () {
                     showDialog(
@@ -92,7 +97,8 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
                     padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.all(12),
+                    margin:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
                       color: const Color(0x0DFFFFFF),
                       borderRadius: BorderRadius.circular(8),
@@ -169,7 +175,6 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
   Widget _buildTopHeader() {
     switch (_activeNavIndex) {
       case 0:
-        // CONSULTATION TAB (Doctor) - Consistent title bar matching other tabs
         return const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -196,7 +201,6 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
         );
 
       case 1:
-        // PATIENTS TAB (Reception Check-in)
         return const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -224,7 +228,6 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
         );
 
       case 2:
-        // PHARMACY COUNTER TAB (Dispensing & Collection)
         return const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -252,7 +255,6 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
         );
 
       case 3:
-        // INVENTORY TAB (Stock Management)
         return const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -280,7 +282,6 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
         );
 
       case 4:
-        // FINANCIALS TAB (Revenue & Collections)
         return const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -307,7 +308,6 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
         );
 
       case 5:
-        // PRICING & SERVICES (Master Configuration)
         return const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -327,6 +327,33 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
                 Icon(Icons.tune, size: 16, color: AppColors.textMuted),
                 SizedBox(width: 6),
                 Text("Master Configuration",
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ],
+            ),
+          ],
+        );
+
+      case 6:
+        return const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                FaIcon(FontAwesomeIcons.gear,
+                    size: 16, color: AppColors.primary),
+                SizedBox(width: 10),
+                Text(
+                  "System & Clinic Settings",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Icon(Icons.badge_outlined,
+                    size: 16, color: AppColors.textMuted),
+                SizedBox(width: 6),
+                Text("Administrative Configuration",
                     style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               ],
             ),
@@ -379,6 +406,9 @@ class _MainShellLayoutState extends ConsumerState<MainShellLayout> {
 
       case 5:
         return const PricingServicesView();
+
+      case 6:
+        return const SettingsView();
 
       default:
         return const SizedBox();

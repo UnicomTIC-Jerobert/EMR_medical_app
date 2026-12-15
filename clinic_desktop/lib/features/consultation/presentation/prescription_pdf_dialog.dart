@@ -1,19 +1,22 @@
 // lib/features/consultation/presentation/prescription_pdf_dialog.dart
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../../patients/models/patient.dart';
 import '../models/visit_models.dart';
+import '../../settings/presentation/settings_providers.dart';
+import '../../settings/models/clinic_settings.dart';
 import '../../../core/theme/app_theme.dart';
 
-class PrescriptionPdfDialog extends StatelessWidget {
+class PrescriptionPdfDialog extends ConsumerWidget {
   final Patient patient;
   final ClinicalData clinicalData;
   final String complaints;
   final List<PrescriptionItem> items;
   final String visitRef;
-  final String? allergyAlert; // Decoupled optional allergy warning
+  final String? allergyAlert;
 
   const PrescriptionPdfDialog({
     super.key,
@@ -25,7 +28,7 @@ class PrescriptionPdfDialog extends StatelessWidget {
     this.allergyAlert,
   });
 
-  Future<pw.Document> _buildPdf() async {
+  Future<pw.Document> _buildPdf(ClinicSettings settings) async {
     final pdf = pw.Document();
 
     pdf.addPage(
@@ -36,7 +39,7 @@ class PrescriptionPdfDialog extends StatelessWidget {
           return pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              // 1. Header (Clinic & Doctor)
+              // 1. Dynamic Header (Clinic & Doctor from Database Settings)
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
@@ -44,7 +47,7 @@ class PrescriptionPdfDialog extends StatelessWidget {
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       pw.Text(
-                        "OMNICLINIC MEDICAL WORKSTATION",
+                        settings.clinicName.toUpperCase(),
                         style: pw.TextStyle(
                           fontSize: 16,
                           fontWeight: pw.FontWeight.bold,
@@ -52,30 +55,39 @@ class PrescriptionPdfDialog extends StatelessWidget {
                         ),
                       ),
                       pw.Text(
-                        "124 Healthcare Boulevard, Suite 400 • Tel: +1 (555) 019-2834",
+                        settings.clinicAddress.isNotEmpty
+                            ? settings.clinicAddress
+                            : settings.clinicPhone,
                         style: const pw.TextStyle(
                             fontSize: 10, color: PdfColors.grey700),
                       ),
-                      pw.Text(
-                        "Outpatient Medical Consultation File",
-                        style: const pw.TextStyle(
-                            fontSize: 9, color: PdfColors.grey600),
-                      ),
+                      if (settings.clinicTagline.isNotEmpty)
+                        pw.Text(
+                          settings.clinicTagline,
+                          style: const pw.TextStyle(
+                              fontSize: 9, color: PdfColors.grey600),
+                        ),
                     ],
                   ),
                   pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.end,
                     children: [
                       pw.Text(
-                        "Dr. Arthur Vance, MD",
+                        settings.doctorName,
                         style: pw.TextStyle(
                             fontSize: 13, fontWeight: pw.FontWeight.bold),
                       ),
                       pw.Text(
-                        "Internal Medicine • Reg: #MED-948201",
+                        "${settings.doctorSpecialty} • Reg: ${settings.doctorRegNumber}",
                         style: const pw.TextStyle(
                             fontSize: 9, color: PdfColors.grey700),
                       ),
+                      if (settings.doctorQualifications.isNotEmpty)
+                        pw.Text(
+                          settings.doctorQualifications,
+                          style: const pw.TextStyle(
+                              fontSize: 8.5, color: PdfColors.grey600),
+                        ),
                     ],
                   ),
                 ],
@@ -207,23 +219,27 @@ class PrescriptionPdfDialog extends StatelessWidget {
 
               pw.Spacer(),
 
-              // 6. Signature Block
+              // 6. Dynamic Signature Block
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [
                   pw.Text(
-                    "Generated via OmniClinic Native Desktop Workstation",
+                    "Generated via ${settings.clinicName}",
                     style: const pw.TextStyle(
                         fontSize: 8, color: PdfColors.grey600),
                   ),
                   pw.Column(
                     children: [
                       pw.Container(
-                          width: 140, height: 1, color: PdfColors.grey900),
+                          width: 160, height: 1, color: PdfColors.grey900),
                       pw.SizedBox(height: 4),
-                      pw.Text("Physician Signature",
-                          style: const pw.TextStyle(fontSize: 9)),
+                      pw.Text(settings.doctorName,
+                          style: pw.TextStyle(
+                              fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                      pw.Text(settings.doctorSpecialty,
+                          style: const pw.TextStyle(
+                              fontSize: 8, color: PdfColors.grey700)),
                     ],
                   ),
                 ],
@@ -238,7 +254,9 @@ class PrescriptionPdfDialog extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settingsAsync = ref.watch(clinicSettingsProvider);
+
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       backgroundColor: AppColors.bgSurface,
@@ -264,13 +282,17 @@ class PrescriptionPdfDialog extends StatelessWidget {
             ),
             const Divider(height: 1, color: AppColors.border),
             Expanded(
-              child: PdfPreview(
-                build: (format) async => (await _buildPdf()).save(),
-                canChangeOrientation: false,
-                canChangePageFormat: false,
-                allowPrinting: true,
-                allowSharing: false,
-                pdfFileName: "Prescription_${patient.fullName}_$visitRef.pdf",
+              child: settingsAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (e, _) => Center(child: Text("Error: $e")),
+                data: (settings) => PdfPreview(
+                  build: (format) async => (await _buildPdf(settings)).save(),
+                  canChangeOrientation: false,
+                  canChangePageFormat: false,
+                  allowPrinting: true,
+                  allowSharing: false,
+                  pdfFileName: "Prescription_${patient.fullName}_$visitRef.pdf",
+                ),
               ),
             ),
           ],

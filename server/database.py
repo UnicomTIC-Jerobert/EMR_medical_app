@@ -206,6 +206,23 @@ def init_db():
             );
         """)
 
+        # ==========================================
+        # 12. CLINIC & DOCTOR PROFILE SETTINGS
+        # ==========================================
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS clinic_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                clinic_name TEXT NOT NULL,
+                clinic_address TEXT NOT NULL,
+                clinic_phone TEXT NOT NULL,
+                clinic_tagline TEXT,
+                doctor_name TEXT NOT NULL,
+                doctor_qualifications TEXT NOT NULL,
+                doctor_specialty TEXT NOT NULL,
+                doctor_reg_number TEXT NOT NULL
+            );
+        """)
+
     _seed_initial_data(conn)
     conn.close()
 
@@ -251,25 +268,25 @@ def _seed_initial_data(conn: sqlite3.Connection):
         for s in symptoms:
             cursor.execute("INSERT OR IGNORE INTO master_symptoms (name) VALUES (?)", (s,))
 
-    # Seed Default Consultation Fee Schedule ($20.00 base package)
+    # Seed Default Consultation Fee Schedule (LKR 1,500.00 base package)
     cursor.execute("SELECT COUNT(*) FROM clinic_fee_schedules")
     if cursor.fetchone()[0] == 0:
         now = datetime.now().isoformat()
         cursor.execute("""
             INSERT INTO clinic_fee_schedules (fee_amount, effective_from, effective_to, reason_for_change)
-            VALUES (20.00, ?, NULL, 'Initial clinic fee schedule')
+            VALUES (1500.00, ?, NULL, 'Initial clinic fee schedule')
         """, (now,))
 
-    # Seed Master Billable Services & Initial Versioned Rates
+    # Seed Master Billable Services & Initial Versioned Rates (in LKR)
     cursor.execute("SELECT COUNT(*) FROM master_services")
     if cursor.fetchone()[0] == 0:
         now = datetime.now().isoformat()
         default_services = [
-            ("SRV-NEB", "Nebulization Treatment", "Procedure", 10.00),
-            ("SRV-MASK", "Surgical Mask / PPE", "Consumable", 2.00),
-            ("SRV-DRESS", "Wound Dressing / Bandage", "Procedure", 15.00),
-            ("SRV-GLUCOSE", "Random Blood Sugar Test", "Diagnostic", 5.00),
-            ("SRV-INJ", "Intramuscular Injection", "Procedure", 5.00),
+            ("SRV-NEB", "Nebulization Treatment", "Procedure", 1000.00),
+            ("SRV-MASK", "Surgical Mask / PPE", "Consumable", 100.00),
+            ("SRV-DRESS", "Wound Dressing / Bandage", "Procedure", 1500.00),
+            ("SRV-GLUCOSE", "Random Blood Sugar Test", "Diagnostic", 500.00),
+            ("SRV-INJ", "Intramuscular Injection", "Procedure", 500.00),
         ]
         for code, name, cat, price in default_services:
             cursor.execute("""
@@ -282,6 +299,26 @@ def _seed_initial_data(conn: sqlite3.Connection):
                 INSERT INTO service_rate_history (service_id, standard_price, effective_from, effective_to)
                 VALUES (?, ?, ?, NULL)
             """, (srv_id, price, now))
+
+    # Seed Dynamic Clinic & Doctor Profile Settings
+    cursor.execute("SELECT COUNT(*) FROM clinic_settings")
+    if cursor.fetchone()[0] == 0:
+        cursor.execute("""
+            INSERT INTO clinic_settings (
+                id, clinic_name, clinic_address, clinic_phone, clinic_tagline,
+                doctor_name, doctor_qualifications, doctor_specialty, doctor_reg_number
+            ) VALUES (
+                1,
+                'OmniClinic Medical Workstation',
+                '124 Healthcare Boulevard, Colombo • Tel: +94 11 234 5678',
+                '+94 11 234 5678',
+                'Outpatient Medical Consultation File',
+                'Dr. Arthur Vance, MBBS, MD',
+                'MBBS, MD (Internal Medicine)',
+                'Consultant Physician',
+                'SLMC #948201'
+            )
+        """)
 
     # Seed Sample Patients
     cursor.execute("SELECT COUNT(*) FROM patients")

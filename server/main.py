@@ -8,10 +8,11 @@ from models import (
     PatientCreate, MedicalProfileUpdate, MedicineCreate,
     MedicineUpdate, NameUpdate, SimpleNameCreate,
     BatchReceive, VisitCreate, QueueCheckin, QueuePharmacyTransfer,
-    FeeScheduleUpdate, ServiceCreate, ServiceRateUpdate, InvoiceCreate
+    FeeScheduleUpdate, ServiceCreate, ServiceRateUpdate, InvoiceCreate,
+    ClinicSettingsUpdate
 )
 
-app = FastAPI(title="OmniClinic EMR Local Server", version="2.3.0")
+app = FastAPI(title="OmniClinic EMR Local Server", version="2.4.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -952,3 +953,55 @@ def get_single_invoice(invoice_id: str):
     d = dict(row)
     d["items"] = json.loads(d["items_json"])
     return d
+
+# ==========================================
+# 8. CLINIC & DOCTOR PROFILE SETTINGS
+# ==========================================
+@app.get("/api/settings/clinic")
+def get_clinic_settings():
+    conn = get_db()
+    row = conn.execute("SELECT * FROM clinic_settings WHERE id = 1").fetchone()
+    conn.close()
+    if not row:
+        return {
+            "clinic_name": "OmniClinic Medical Workstation",
+            "clinic_address": "124 Healthcare Boulevard, Colombo • Tel: +94 11 234 5678",
+            "clinic_phone": "+94 11 234 5678",
+            "clinic_tagline": "Outpatient Medical Consultation File",
+            "doctor_name": "Dr. Arthur Vance, MBBS, MD",
+            "doctor_qualifications": "MBBS, MD (Internal Medicine)",
+            "doctor_specialty": "Consultant Physician",
+            "doctor_reg_number": "SLMC #948201"
+        }
+    return dict(row)
+
+@app.put("/api/settings/clinic")
+def update_clinic_settings(data: ClinicSettingsUpdate):
+    conn = get_db()
+    with conn:
+        conn.execute("""
+            INSERT INTO clinic_settings (
+                id, clinic_name, clinic_address, clinic_phone, clinic_tagline,
+                doctor_name, doctor_qualifications, doctor_specialty, doctor_reg_number
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                clinic_name = excluded.clinic_name,
+                clinic_address = excluded.clinic_address,
+                clinic_phone = excluded.clinic_phone,
+                clinic_tagline = excluded.clinic_tagline,
+                doctor_name = excluded.doctor_name,
+                doctor_qualifications = excluded.doctor_qualifications,
+                doctor_specialty = excluded.doctor_specialty,
+                doctor_reg_number = excluded.doctor_reg_number
+        """, (
+            data.clinic_name.strip(),
+            data.clinic_address.strip(),
+            data.clinic_phone.strip(),
+            data.clinic_tagline.strip() if data.clinic_tagline else "",
+            data.doctor_name.strip(),
+            data.doctor_qualifications.strip(),
+            data.doctor_specialty.strip(),
+            data.doctor_reg_number.strip()
+        ))
+    conn.close()
+    return {"status": "success", "message": "Clinic settings updated successfully"}

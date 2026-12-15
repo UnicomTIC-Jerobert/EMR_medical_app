@@ -112,3 +112,16 @@ class InvoiceCreate(BaseModel):
     items: List[InvoiceItem] = []
     discount_amount: float = 0.0
     payment_method: str = "Cash" # 'Cash', 'Card', 'Online'
+
+# ==========================================
+# CLINIC & DOCTOR PROFILE SETTINGS
+# ==========================================
+class ClinicSettingsUpdate(BaseModel):
+    clinic_name: str
+    clinic_address: str
+    clinic_phone: str
+    clinic_tagline: Optional[str] = ""
+    doctor_name: str
+    doctor_qualifications: str
+    doctor_specialty: str
+    doctor_reg_number: str
