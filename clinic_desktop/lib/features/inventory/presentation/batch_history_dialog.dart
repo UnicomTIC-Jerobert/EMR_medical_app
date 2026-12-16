@@ -1,3 +1,4 @@
+// lib/features/inventory/presentation/batch_history_dialog.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -130,6 +131,7 @@ class _BatchHistoryDialogState extends ConsumerState<BatchHistoryDialog> {
                                               fontSize: 12.5,
                                               fontWeight: FontWeight.w600)),
                                     ),
+                                    // Prices updated to LKR
                                     Expanded(
                                       flex: 2,
                                       child: Column(
@@ -137,12 +139,12 @@ class _BatchHistoryDialogState extends ConsumerState<BatchHistoryDialog> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                              "Cost: \$${batch.costPrice.toStringAsFixed(2)}",
+                                              "Cost: LKR ${batch.costPrice.toStringAsFixed(2)}",
                                               style: const TextStyle(
                                                   fontSize: 11.5,
                                                   color: AppColors.textMuted)),
                                           Text(
-                                              "Sell: \$${batch.sellingPrice.toStringAsFixed(2)}",
+                                              "Sell: LKR ${batch.sellingPrice.toStringAsFixed(2)}",
                                               style: const TextStyle(
                                                   fontSize: 12,
                                                   fontWeight: FontWeight.w600)),

@@ -1,60 +1,71 @@
-// lib/features/inventory/presentation/add_medicine_dialog.dart
+// lib/features/inventory/presentation/medicine_form_dialog.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/medicine_repository.dart';
+import '../models/medicine.dart';
 import 'symptom_chip_picker.dart';
 
-class AddMedicineDialog extends ConsumerStatefulWidget {
-  const AddMedicineDialog({super.key});
+class MedicineFormDialog extends ConsumerStatefulWidget {
+  /// If [medicine] is provided, this dialog operates in EDIT mode.
+  /// If [medicine] is null, it operates in CREATE / ADD mode.
+  final Medicine? medicine;
+
+  const MedicineFormDialog({super.key, this.medicine});
+
+  bool get isEditing => medicine != null;
 
   @override
-  ConsumerState<AddMedicineDialog> createState() => _AddMedicineDialogState();
+  ConsumerState<MedicineFormDialog> createState() => _MedicineFormDialogState();
 }
 
-class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
+class _MedicineFormDialogState extends ConsumerState<MedicineFormDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _brandController = TextEditingController();
-  final _genericController = TextEditingController();
-  final _batchController =
-      TextEditingController(text: 'LOT-${DateTime.now().year}-01');
-  final _stockController = TextEditingController(text: '100');
-  final _costPriceController = TextEditingController(text: '5.0');
-  final _sellingPriceController = TextEditingController(text: '8.5');
-  final _expiryController = TextEditingController(
-    text: DateTime.now()
-        .add(const Duration(days: 365))
-        .toIso8601String()
-        .split('T')[0],
-  );
 
-  List<String> _selectedSymptoms = [];
-  String _category = 'Antibiotic';
-  String _unitType = 'Tablets';
+  late TextEditingController _brandController;
+  late TextEditingController _genericController;
+
+  late String _category;
+  late String _unitType;
+  late List<String> _selectedSymptoms;
+
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    final categories = ref.read(medicineRepositoryProvider).categories;
-    if (categories.isNotEmpty) {
-      _category = categories.first;
+    final medRepo = ref.read(medicineRepositoryProvider);
+
+    _brandController =
+        TextEditingController(text: widget.medicine?.brandName ?? '');
+    _genericController =
+        TextEditingController(text: widget.medicine?.genericName ?? '');
+
+    // Default or prefilled category
+    if (widget.medicine != null) {
+      _category = widget.medicine!.category;
+    } else {
+      _category = medRepo.categories.isNotEmpty
+          ? medRepo.categories.first
+          : 'Antibiotic';
     }
-    final units = ref.read(medicineRepositoryProvider).units;
-    if (units.isNotEmpty) {
-      _unitType = units.first;
+
+    // Default or prefilled packaging unit
+    if (widget.medicine != null) {
+      _unitType = widget.medicine!.unitType;
+    } else {
+      _unitType = medRepo.units.isNotEmpty ? medRepo.units.first : 'Tablets';
     }
+
+    _selectedSymptoms =
+        widget.medicine != null ? List.from(widget.medicine!.symptoms) : [];
   }
 
   @override
   void dispose() {
     _brandController.dispose();
     _genericController.dispose();
-    _batchController.dispose();
-    _stockController.dispose();
-    _costPriceController.dispose();
-    _sellingPriceController.dispose();
-    _expiryController.dispose();
     super.dispose();
   }
 
@@ -69,7 +80,9 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
           controller: textCtrl,
           autofocus: true,
           decoration: const InputDecoration(
-              labelText: "Category Name", hintText: "e.g. Ophthalmology"),
+            labelText: "Category Name",
+            hintText: "e.g. Ophthalmology, Dermatology",
+          ),
         ),
         actions: [
           TextButton(
@@ -99,8 +112,9 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
           controller: textCtrl,
           autofocus: true,
           decoration: const InputDecoration(
-              labelText: "Unit / Packaging Name",
-              hintText: "e.g. Inhalers, Strips, Packs"),
+            labelText: "Unit / Packaging Name",
+            hintText: "e.g. Inhalers, Strips, Packs",
+          ),
         ),
         actions: [
           TextButton(
@@ -119,29 +133,66 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
     }
   }
 
-  void _handleSave() {
+  Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
 
-    ref.read(medicineRepositoryProvider).createMedicine(
-          brandName: _brandController.text.trim(),
-          genericName: _genericController.text.trim(),
-          category: _category,
-          unitType: _unitType,
-          symptoms: _selectedSymptoms,
-          initialBatchNumber: _batchController.text.trim(),
-          initialQuantity: int.tryParse(_stockController.text) ?? 100,
-          costPrice: double.tryParse(_costPriceController.text) ?? 5.0,
-          sellingPrice: double.tryParse(_sellingPriceController.text) ?? 8.5,
-          expiryDate: _expiryController.text.trim(),
-        );
+    setState(() => _isSaving = true);
 
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Medicine and initial batch recorded!'),
-        backgroundColor: AppColors.success,
-      ),
-    );
+    try {
+      if (widget.isEditing) {
+        // UPDATE Operation
+        await ref.read(medicineRepositoryProvider).updateMedicine(
+              medicineId: widget.medicine!.id,
+              brandName: _brandController.text.trim(),
+              genericName: _genericController.text.trim(),
+              category: _category,
+              unitType: _unitType,
+              symptoms: _selectedSymptoms,
+            );
+
+        if (mounted) {
+          Navigator.of(context).pop();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  "Medicine '${_brandController.text.trim()}' updated successfully!"),
+              backgroundColor: AppColors.success,
+            ),
+          );
+        }
+      } else {
+        // CREATE / ADD Operation
+        await ref.read(medicineRepositoryProvider).createMedicine(
+              brandName: _brandController.text.trim(),
+              genericName: _genericController.text.trim(),
+              category: _category,
+              unitType: _unitType,
+              symptoms: _selectedSymptoms,
+            );
+
+        if (mounted) {
+          Navigator.of(context).pop();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  "Medicine '${_brandController.text.trim()}' added to catalog!"),
+              backgroundColor: AppColors.success,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Error saving medicine: $e"),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   @override
@@ -149,11 +200,18 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
     final categories = ref.watch(medicineRepositoryProvider).categories;
     final units = ref.watch(medicineRepositoryProvider).units;
 
+    final dialogTitle = widget.isEditing
+        ? "Edit Medicine: ${widget.medicine!.brandName}"
+        : "Add New Medicine to Catalog";
+
+    final submitButtonText =
+        widget.isEditing ? "Save Changes" : "Save Medicine";
+
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       backgroundColor: AppColors.bgSurface,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 760),
+        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 680),
         child: Padding(
           padding: const EdgeInsets.all(24.0),
           child: Form(
@@ -163,35 +221,45 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Dialog Header
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Row(
+                      Row(
                         children: [
-                          FaIcon(FontAwesomeIcons.circlePlus,
-                              size: 16, color: AppColors.primary),
-                          SizedBox(width: 10),
-                          Text("Add Medicine & Initial Batch",
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w700)),
+                          FaIcon(
+                            widget.isEditing
+                                ? FontAwesomeIcons.penToSquare
+                                : FontAwesomeIcons.circlePlus,
+                            size: 16,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            dialogTitle,
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w700),
+                          ),
                         ],
                       ),
                       IconButton(
-                          icon: const Icon(Icons.close, size: 20),
-                          onPressed: () => Navigator.of(context).pop()),
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
                     ],
                   ),
                   const Divider(height: 24, color: AppColors.border),
 
-                  // Brand & Generic
+                  // Brand & Generic Chemical Name
                   Row(
                     children: [
                       Expanded(
                         child: TextFormField(
                           controller: _brandController,
                           decoration: const InputDecoration(
-                              labelText: "Brand Name *",
-                              hintText: "e.g. Zithromax 500"),
+                            labelText: "Brand Name *",
+                            hintText: "e.g. Zithromax 500",
+                          ),
                           validator: (v) =>
                               v == null || v.trim().isEmpty ? "Required" : null,
                         ),
@@ -201,8 +269,9 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                         child: TextFormField(
                           controller: _genericController,
                           decoration: const InputDecoration(
-                              labelText: "Generic Chemical *",
-                              hintText: "e.g. Azithromycin"),
+                            labelText: "Generic Chemical *",
+                            hintText: "e.g. Azithromycin",
+                          ),
                           validator: (v) =>
                               v == null || v.trim().isEmpty ? "Required" : null,
                         ),
@@ -214,7 +283,7 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                   // Category & Packaging Unit Dropdowns
                   Row(
                     children: [
-                      // Dynamic Category with "+ Add Custom"
+                      // Category Dropdown with "+ Add New"
                       Expanded(
                         flex: 3,
                         child: DropdownButtonFormField<String>(
@@ -259,7 +328,7 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                       ),
                       const SizedBox(width: 12),
 
-                      // Dynamic Packaging Unit with "+ Add Custom"
+                      // Packaging Unit Dropdown with "+ New Unit"
                       Expanded(
                         flex: 2,
                         child: DropdownButtonFormField<String>(
@@ -300,67 +369,11 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
                           },
                         ),
                       ),
-                      const SizedBox(width: 12),
-
-                      // Initial Batch Number
-                      Expanded(
-                        flex: 2,
-                        child: TextFormField(
-                          controller: _batchController,
-                          decoration: const InputDecoration(
-                              labelText: "Batch Number *"),
-                          validator: (v) =>
-                              v == null || v.trim().isEmpty ? "Required" : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Quantity, Cost, Selling, Expiry
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _stockController,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                              labelText: "Quantity ($_unitType)"),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _costPriceController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          decoration: const InputDecoration(
-                              labelText: "Cost Price (\$)"),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _sellingPriceController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          decoration: const InputDecoration(
-                              labelText: "Selling Price (\$)"),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _expiryController,
-                          decoration: const InputDecoration(
-                              labelText: "Expiry (YYYY-MM-DD)"),
-                        ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 16),
 
-                  // Controlled Symptom Tag/Chip Picker
+                  // Semantic Search Symptoms Picker
                   const Text(
                     "Semantic Search Symptoms (Controlled Vocabulary)",
                     style: TextStyle(
@@ -382,16 +395,26 @@ class _AddMedicineDialogState extends ConsumerState<AddMedicineDialog> {
 
                   const SizedBox(height: 24),
 
+                  // Actions
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       OutlinedButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: const Text("Cancel")),
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text("Cancel"),
+                      ),
                       const SizedBox(width: 10),
                       ElevatedButton(
-                          onPressed: _handleSave,
-                          child: const Text("Save Medicine & Batch")),
+                        onPressed: _isSaving ? null : _handleSave,
+                        child: _isSaving
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white),
+                              )
+                            : Text(submitButtonText),
+                      ),
                     ],
                   ),
                 ],

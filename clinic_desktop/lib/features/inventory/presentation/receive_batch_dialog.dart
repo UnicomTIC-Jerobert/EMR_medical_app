@@ -1,3 +1,4 @@
+// lib/features/inventory/presentation/receive_batch_dialog.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -20,8 +21,8 @@ class _ReceiveBatchDialogState extends ConsumerState<ReceiveBatchDialog> {
       text:
           'LOT-${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}');
   final _quantityCtrl = TextEditingController(text: '100');
-  final _costPriceCtrl = TextEditingController(text: '5.0');
-  final _sellingPriceCtrl = TextEditingController(text: '8.5');
+  final _costPriceCtrl = TextEditingController(text: '50.0');
+  final _sellingPriceCtrl = TextEditingController(text: '85.0');
   final _expiryDateCtrl = TextEditingController(
     text: DateTime.now()
         .add(const Duration(days: 540))
@@ -51,8 +52,8 @@ class _ReceiveBatchDialogState extends ConsumerState<ReceiveBatchDialog> {
             medicineId: widget.medicine.id,
             batchNumber: _batchNumberCtrl.text.trim(),
             quantity: int.tryParse(_quantityCtrl.text) ?? 50,
-            costPrice: double.tryParse(_costPriceCtrl.text) ?? 5.0,
-            sellingPrice: double.tryParse(_sellingPriceCtrl.text) ?? 8.5,
+            costPrice: double.tryParse(_costPriceCtrl.text) ?? 50.0,
+            sellingPrice: double.tryParse(_sellingPriceCtrl.text) ?? 85.0,
             expiryDate: _expiryDateCtrl.text.trim(),
           );
 
@@ -143,7 +144,7 @@ class _ReceiveBatchDialogState extends ConsumerState<ReceiveBatchDialog> {
                 ),
                 const SizedBox(height: 14),
 
-                // Quantity, Cost Price, Selling Price
+                // Quantity, Cost Price, Selling Price (Updated to LKR)
                 Row(
                   children: [
                     Expanded(
@@ -163,7 +164,8 @@ class _ReceiveBatchDialogState extends ConsumerState<ReceiveBatchDialog> {
                         keyboardType: const TextInputType.numberWithOptions(
                             decimal: true),
                         decoration: const InputDecoration(
-                            labelText: "Purchase Cost (\$) *"),
+                            labelText: "Purchase Cost (LKR) *",
+                            prefixText: "LKR "),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -173,7 +175,8 @@ class _ReceiveBatchDialogState extends ConsumerState<ReceiveBatchDialog> {
                         keyboardType: const TextInputType.numberWithOptions(
                             decimal: true),
                         decoration: const InputDecoration(
-                            labelText: "Selling Price (\$) *"),
+                            labelText: "Selling Price (LKR) *",
+                            prefixText: "LKR "),
                       ),
                     ),
                   ],

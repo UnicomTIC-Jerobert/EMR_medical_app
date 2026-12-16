@@ -6,8 +6,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/medicine_repository.dart';
 import '../models/medicine.dart';
-import 'add_medicine_dialog.dart';
-import 'edit_medicine_dialog.dart';
+import 'medicine_form_dialog.dart'; // <--- UNIFIED DIALOG
 import 'manage_masters_dialog.dart';
 import 'receive_batch_dialog.dart';
 import 'batch_history_dialog.dart';
@@ -245,6 +244,8 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                       },
                     ),
                     const SizedBox(width: 8),
+
+                    // UNIFIED ADD MEDICINE BUTTON
                     ElevatedButton.icon(
                       icon: const FaIcon(FontAwesomeIcons.plus, size: 12),
                       label: const Text("Add New Medicine"),
@@ -257,7 +258,7 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                       onPressed: () async {
                         await showDialog(
                           context: context,
-                          builder: (context) => const AddMedicineDialog(),
+                          builder: (context) => const MedicineFormDialog(),
                         );
                         _loadExpiringBatches();
                       },
@@ -356,7 +357,7 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                     child: Text("Total Available", style: _tblHeaderStyle)),
                 Expanded(
                     flex: 2,
-                    child: Text("Active Price", style: _tblHeaderStyle)),
+                    child: Text("Active Price (LKR)", style: _tblHeaderStyle)),
                 SizedBox(
                     width: 230,
                     child: Text("Actions",
@@ -473,7 +474,7 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                         flex: 2,
                         child: med.activeSellingPrice > 0
                             ? Text(
-                                "\$${med.activeSellingPrice.toStringAsFixed(2)}",
+                                "LKR ${med.activeSellingPrice.toStringAsFixed(2)}",
                                 style: const TextStyle(
                                     fontSize: 13, fontWeight: FontWeight.w600))
                             : const Text("No active batch",
@@ -486,6 +487,7 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
+                            // UNIFIED EDIT BUTTON (opens MedicineFormDialog in EDIT mode)
                             IconButton(
                               icon: const FaIcon(FontAwesomeIcons.penToSquare,
                                   size: 12, color: AppColors.primary),
@@ -494,7 +496,7 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                                 showDialog(
                                   context: context,
                                   builder: (_) =>
-                                      EditMedicineDialog(medicine: med),
+                                      MedicineFormDialog(medicine: med),
                                 );
                               },
                             ),
@@ -586,7 +588,8 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                     flex: 2,
                     child: Text("Remaining Units", style: _tblHeaderStyle)),
                 Expanded(
-                    flex: 2, child: Text("Sell Price", style: _tblHeaderStyle)),
+                    flex: 2,
+                    child: Text("Sell Price (LKR)", style: _tblHeaderStyle)),
                 Expanded(
                     flex: 3,
                     child: Text("Expiry Date", style: _tblHeaderStyle)),
@@ -671,7 +674,7 @@ class _InventoryViewState extends ConsumerState<InventoryView> {
                       Expanded(
                         flex: 2,
                         child: Text(
-                            "\$${batch['sellingPrice'].toStringAsFixed(2)}",
+                            "LKR ${batch['sellingPrice'].toStringAsFixed(2)}",
                             style: const TextStyle(
                                 fontWeight: FontWeight.w600, fontSize: 13)),
                       ),
